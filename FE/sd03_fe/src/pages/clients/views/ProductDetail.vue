@@ -296,11 +296,18 @@ function selectSize(size) {
 }
 
 function incQty() {
-  const max = selectedVariant.value
+  const stock = selectedVariant.value
     ? Number(selectedVariant.value.stock || 0)
     : Infinity;
-  if (qty.value < max) qty.value++;
-  else addError.value = `Chỉ còn ${max} sản phẩm trong kho.`;
+  const max = Math.min(stock, 100);
+  if (qty.value < max) {
+    qty.value++;
+    addError.value = "";
+  } else {
+    addError.value = stock <= 100
+      ? `Chỉ còn ${stock} sản phẩm trong kho.`
+      : "Mỗi lần chỉ được thêm tối đa 100 sản phẩm.";
+  }
 }
 
 function decQty() {
@@ -311,20 +318,26 @@ function decQty() {
 function resolveMaxQty() {
   const rawMax = selectedVariant.value
     ? Number(selectedVariant.value.stock || 0)
-    : (totalStock.value > 0 ? totalStock.value : Infinity);
-  return rawMax > 0 ? rawMax : 1;
+    : (totalStock.value > 0 ? totalStock.value : 100);
+  const capped = Math.min(rawMax, 100);
+  return capped > 0 ? capped : 1;
 }
 
 function onQtyInput(e) {
   const raw = String(e?.target?.value ?? "").trim();
   if (raw === "") return;
-  const parsed = parseInt(raw, 10);
+  const parsed = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
   if (!Number.isFinite(parsed) || parsed < 1) return;
+  const stock = selectedVariant.value
+    ? Number(selectedVariant.value.stock || 0)
+    : (totalStock.value > 0 ? totalStock.value : 100);
   const max = resolveMaxQty();
   if (parsed > max) {
     qty.value = max;
     if (e?.target) e.target.value = max;
-    addError.value = `Chỉ còn ${max} sản phẩm trong kho.`;
+    addError.value = stock <= 100
+      ? `Chỉ còn ${stock} sản phẩm trong kho.`
+      : "Mỗi lần chỉ được thêm tối đa 100 sản phẩm.";
   } else {
     qty.value = parsed;
     addError.value = "";
@@ -333,7 +346,10 @@ function onQtyInput(e) {
 
 function onQtyBlur(e) {
   const raw = String(e?.target?.value ?? "").trim();
-  const parsed = parseInt(raw, 10);
+  const parsed = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
+  const stock = selectedVariant.value
+    ? Number(selectedVariant.value.stock || 0)
+    : (totalStock.value > 0 ? totalStock.value : 100);
   const max = resolveMaxQty();
   if (!Number.isFinite(parsed) || parsed < 1) {
     qty.value = 1;
@@ -344,7 +360,9 @@ function onQtyBlur(e) {
   const clamped = Math.min(parsed, max);
   qty.value = clamped;
   if (e?.target) e.target.value = clamped;
-  addError.value = parsed > max ? `Chỉ còn ${max} sản phẩm trong kho.` : "";
+  addError.value = parsed > max
+    ? (stock <= 100 ? `Chỉ còn ${stock} sản phẩm trong kho.` : "Mỗi lần chỉ được thêm tối đa 100 sản phẩm.")
+    : "";
 }
 
 async function add(goCart = false) {
@@ -356,10 +374,29 @@ async function add(goCart = false) {
     addError.value = "Vui lòng chọn size trước khi thêm vào giỏ.";
     return;
   }
-  if (selectedVariant.value.stock <= 0) {
+  const stock = Number(selectedVariant.value.stock || 0);
+  if (stock <= 0) {
     addError.value = "Sản phẩm này đã hết hàng.";
     return;
   }
+  const rawQty = String(qty.value ?? "").trim();
+  const parsedQty = /^\d+$/.test(rawQty) ? parseInt(rawQty, 10) : NaN;
+  if (!Number.isFinite(parsedQty) || parsedQty < 1) {
+    qty.value = 1;
+    addError.value = "Số lượng phải là số nguyên lớn hơn 0.";
+    return;
+  }
+  if (parsedQty > stock) {
+    qty.value = Math.min(stock, 100);
+    addError.value = `Chỉ còn ${stock} sản phẩm trong kho.`;
+    return;
+  }
+  if (parsedQty > 100) {
+    qty.value = Math.min(stock, 100);
+    addError.value = "Mỗi lần chỉ được thêm tối đa 100 sản phẩm.";
+    return;
+  }
+  qty.value = parsedQty;
   addError.value = "";
   adding.value = true;
 
@@ -424,14 +461,20 @@ function buyNow() {
     addError.value = "Sản phẩm này đã hết hàng.";
     return;
   }
-  const parsedQty = parseInt(String(qty.value ?? ""), 10);
+  const rawQty = String(qty.value ?? "").trim();
+  const parsedQty = /^\d+$/.test(rawQty) ? parseInt(rawQty, 10) : NaN;
   if (!Number.isFinite(parsedQty) || parsedQty < 1) {
     addError.value = "Số lượng mua phải lớn hơn 0.";
     return;
   }
   if (parsedQty > stock) {
-    qty.value = stock;
+    qty.value = Math.min(stock, 100);
     addError.value = `Chỉ còn ${stock} sản phẩm trong kho.`;
+    return;
+  }
+  if (parsedQty > 100) {
+    qty.value = Math.min(stock, 100);
+    addError.value = "Mỗi lần chỉ được mua tối đa 100 sản phẩm.";
     return;
   }
 

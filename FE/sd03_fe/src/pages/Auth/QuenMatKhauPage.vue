@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { datLaiMatKhau, datLaiMatKhauNhanVien, guiMaQuenMatKhau, guiMaQuenMatKhauNhanVien } from '@/api/auth'
-import { kiemTra, matKhauHopLe } from '@/utils/validate'
+import { emailHopLe, kiemTra, matKhauHopLe, toiDa } from '@/utils/validate'
 import { notifySuccess, notifyError } from '@/utils/notify'
 
 const router = useRouter()
@@ -20,13 +20,19 @@ const laNhanVien = computed(() => route.query.cheDo === 'nhan-vien')
 
 const guiMa = async () => {
   error.value = ''
-  if (!email.value.trim()) {
-    error.value = 'Email không được để trống'
+  const em = email.value.trim()
+  const loiEmail = kiemTra([
+    !em ? 'Email không được để trống' : '',
+    toiDa(em, 150, 'Email'),
+    emailHopLe(em),
+  ])
+  if (loiEmail) {
+    error.value = loiEmail
     return
   }
   loading.value = true
   try {
-    const resp = await (laNhanVien.value ? guiMaQuenMatKhauNhanVien : guiMaQuenMatKhau)(email.value.trim())
+    const resp = await (laNhanVien.value ? guiMaQuenMatKhauNhanVien : guiMaQuenMatKhau)(em)
     thongBao.value = resp?.message || 'Đã gửi mã xác nhận đến email của bạn'
     buoc.value = 2
   } catch (e) {
@@ -53,8 +59,10 @@ const guiLaiMa = async () => {
 
 const datLai = async () => {
   error.value = ''
+  const otp = maOTP.value.trim()
   const loi = kiemTra([
-    !maOTP.value.trim() ? 'Mã xác nhận không được để trống' : '',
+    !otp ? 'Mã xác nhận không được để trống' : '',
+    !/^\d{6}$/.test(otp) ? 'Mã xác nhận phải gồm đúng 6 chữ số' : '',
     matKhauHopLe(matKhauMoi.value, true),
     matKhauHopLe(xacNhan.value, true),
     matKhauMoi.value !== xacNhan.value ? 'Mật khẩu xác nhận không khớp' : '',
@@ -67,7 +75,7 @@ const datLai = async () => {
   try {
     const payload = {
       email: email.value.trim(),
-      maOTP: maOTP.value.trim(),
+      maOTP: otp,
       matKhauMoi: matKhauMoi.value,
       xacNhan: xacNhan.value,
     }
@@ -97,10 +105,10 @@ const datLai = async () => {
         }}
       </p>
 
-      <form v-if="buoc === 1" class="auth-form" @submit.prevent="guiMa">
+      <form v-if="buoc === 1" novalidate class="auth-form" @submit.prevent="guiMa">
         <div class="field">
           <label>Email đã đăng ký</label>
-          <input v-model="email" type="email" placeholder="ban@email.com" autocomplete="email" />
+          <input v-model="email" type="email" maxlength="150" placeholder="ban@email.com" autocomplete="email" />
         </div>
         <p v-if="error" class="auth-error">{{ error }}</p>
         <button class="auth-btn" type="submit" :disabled="loading">
@@ -108,7 +116,7 @@ const datLai = async () => {
         </button>
       </form>
 
-      <form v-else class="auth-form" @submit.prevent="datLai">
+      <form v-else novalidate class="auth-form" @submit.prevent="datLai">
         <p class="otp-sent">
           <i class="bi bi-envelope-check"></i> {{ thongBao }}
         </p>

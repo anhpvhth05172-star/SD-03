@@ -37,7 +37,10 @@ public class SmartProductSaveRequest {
     @NotNull(message = "Loại giày không được để trống")
     private Long idLoaiGiay;
 
+    @Size(max = 100, message = "Đối tượng sử dụng tối đa 100 ký tự")
     private String doiTuong;
+
+    @Size(max = 1000, message = "Tính năng nổi bật tối đa 1000 ký tự")
     private String tinhNang;
     private String moTa;
     private String hinhAnh;
@@ -60,7 +63,14 @@ public class SmartProductSaveRequest {
         @NotNull(message = "Kích cỡ không được để trống")
         private Long idKichCo;
 
+        @NotNull(message = "Số lượng không được để trống")
+        @jakarta.validation.constraints.Min(value = 0, message = "Số lượng phải lớn hơn hoặc bằng 0")
+        @jakarta.validation.constraints.Max(value = 100000, message = "Số lượng tối đa 100.000")
         private Integer soLuong;
+
+        @NotNull(message = "Giá bán không được để trống")
+        @jakarta.validation.constraints.DecimalMin(value = "1000.0", message = "Giá bán tối thiểu 1.000 VNĐ")
+        @jakarta.validation.constraints.DecimalMax(value = "1000000000.0", message = "Giá bán tối đa 1.000.000.000 VNĐ")
         private BigDecimal giaBan;
         private String hinhAnh;
         private Boolean trangThai = true;

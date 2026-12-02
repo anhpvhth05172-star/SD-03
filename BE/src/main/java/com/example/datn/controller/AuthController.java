@@ -73,6 +73,9 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> datLaiMatKhau(
         @RequestBody com.example.datn.dto.Auth.DatLaiMatKhauRequest req
     ) {
+        if (req == null) {
+            throw new IllegalArgumentException("Thiếu thông tin đặt lại mật khẩu");
+        }
         authService.datLaiMatKhau(req.getEmail(), req.getMaOTP(), req.getMatKhauMoi(), req.getXacNhan());
         return ResponseEntity.ok(Map.of("message", "Đặt lại mật khẩu thành công, vui lòng đăng nhập"));
     }
@@ -87,6 +90,9 @@ public class AuthController {
     public ResponseEntity<Map<String, String>> datLaiMatKhauChung(
         @RequestBody com.example.datn.dto.Auth.DatLaiMatKhauRequest req
     ) {
+        if (req == null) {
+            throw new IllegalArgumentException("Thiếu thông tin đặt lại mật khẩu");
+        }
         authService.datLaiMatKhauChung(req.getEmail(), req.getMaOTP(), req.getMatKhauMoi(), req.getXacNhan());
         return ResponseEntity.ok(Map.of("message", "Đặt lại mật khẩu thành công, vui lòng đăng nhập"));
     }
@@ -169,12 +175,28 @@ public class AuthController {
             KhachHang khachHang = khachHangRepository.findById(idNguoiDung)
                 .orElseThrow(() -> new DangNhapThatBaiException("Không tìm thấy tài khoản"));
             if (req != null) {
-                if (req.getTenKhachHang() != null && !req.getTenKhachHang().trim().isEmpty()) {
-                    khachHang.setTenKhachHang(req.getTenKhachHang().trim());
+                if (req.getTenKhachHang() != null) {
+                    String tenMoi = req.getTenKhachHang().trim().replaceAll("\\s+", " ");
+                    if (tenMoi.isEmpty()) {
+                        throw new IllegalArgumentException("Họ và tên không được để trống");
+                    }
+                    if (tenMoi.length() < 2) {
+                        throw new IllegalArgumentException("Họ và tên phải có ít nhất 2 ký tự");
+                    }
+                    if (tenMoi.length() > 150) {
+                        throw new IllegalArgumentException("Họ và tên không được vượt quá 150 ký tự");
+                    }
+                    khachHang.setTenKhachHang(tenMoi);
                 }
-                if (req.getEmail() != null && !req.getEmail().trim().isEmpty()) {
+                if (req.getEmail() != null) {
                     String emailMoi = req.getEmail().trim();
-                    if (!emailMoi.matches("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,6}$")) {
+                    if (emailMoi.isEmpty()) {
+                        throw new IllegalArgumentException("Email không được để trống");
+                    }
+                    if (emailMoi.length() > 150) {
+                        throw new IllegalArgumentException("Email không được vượt quá 150 ký tự");
+                    }
+                    if (!emailMoi.matches("^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$")) {
                         throw new IllegalArgumentException("Địa chỉ email không đúng định dạng");
                     }
                     if (khachHangRepository.existsByEmailAndIdNot(emailMoi, idNguoiDung)) {
@@ -182,14 +204,45 @@ public class AuthController {
                     }
                     khachHang.setEmail(emailMoi);
                 }
-                if (req.getSoDienThoai() != null && !req.getSoDienThoai().trim().isEmpty()) {
-                    khachHang.setSoDienThoai(req.getSoDienThoai().trim());
+                if (req.getSoDienThoai() != null) {
+                    String sdtMoi = req.getSoDienThoai().trim();
+                    if (!sdtMoi.isEmpty()) {
+                        if (!sdtMoi.matches("^0[35789]\\d{8}$")) {
+                            throw new IllegalArgumentException(
+                                "Số điện thoại phải bắt đầu bằng số 0 (03, 05, 07, 08, 09) và gồm đúng 10 chữ số");
+                        }
+                        if (khachHangRepository.existsBySoDienThoaiAndIdNot(sdtMoi, idNguoiDung)) {
+                            throw new IllegalArgumentException("Số điện thoại này đã được sử dụng bởi tài khoản khác");
+                        }
+                        khachHang.setSoDienThoai(sdtMoi);
+                    }
                 }
                 if (req.getNgaySinh() != null) {
+                    String loiTuoi = com.example.datn.util.DoTuoi.kiemTra(
+                        req.getNgaySinh(),
+                        KhachHangService.TUOI_TOI_THIEU,
+                        85,
+                        KhachHangService.THONG_BAO_TUOI,
+                        "Khách hàng không được quá 85 tuổi."
+                    );
+                    if (loiTuoi != null) {
+                        throw new IllegalArgumentException(loiTuoi);
+                    }
                     khachHang.setNgaySinh(req.getNgaySinh());
                 }
-                if (req.getGioiTinh() != null) {
-                    khachHang.setGioiTinh(req.getGioiTinh());
+                if (req.getGioiTinh() != null && !req.getGioiTinh().isBlank()) {
+                    String gt = req.getGioiTinh().trim();
+                    String maGt;
+                    if ("NAM".equalsIgnoreCase(gt) || "Nam".equalsIgnoreCase(gt)) {
+                        maGt = "NAM";
+                    } else if ("NU".equalsIgnoreCase(gt) || "Nữ".equalsIgnoreCase(gt)) {
+                        maGt = "NU";
+                    } else if ("KHAC".equalsIgnoreCase(gt) || "Khác".equalsIgnoreCase(gt)) {
+                        maGt = "KHAC";
+                    } else {
+                        throw new IllegalArgumentException("Giới tính không hợp lệ (Nam / Nữ / Khác)");
+                    }
+                    khachHang.setGioiTinh(maGt);
                 }
                 khachHang.setNgayCapNhat(LocalDateTime.now());
                 khachHang.setNguoiCapNhat(khachHang.getTenTaiKhoan());

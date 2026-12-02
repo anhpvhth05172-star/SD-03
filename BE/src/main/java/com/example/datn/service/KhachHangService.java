@@ -44,6 +44,9 @@ public class KhachHangService {
     public static final int TUOI_TOI_THIEU = 16;
     public static final String THONG_BAO_TUOI =
         "Khách hàng phải đủ 16 tuổi.";
+    public static final int TUOI_TOI_DA = 85;
+    public static final String THONG_BAO_TUOI_TOI_DA =
+        "Khách hàng không được quá 85 tuổi.";
     /** Số lần thử lại khi hai yêu cầu tạo cùng lúc giành cùng một mã. */
     private static final int SO_LAN_TAO = 5;
     private static final int SO_MA_TOI_DA = 1_000_000;
@@ -62,7 +65,7 @@ public class KhachHangService {
         {"KHAC", "Khác"}
     };
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$");
-    private static final Pattern SO_DIEN_THAI_PATTERN = Pattern.compile("^0\\d{9}$");
+    private static final Pattern SO_DIEN_THAI_PATTERN = Pattern.compile("^0[35789]\\d{8}$");
     /** CCCD có 12 chữ số, CMND cũ 9 chữ số. */
     private static final Pattern SO_CCCD_PATTERN = Pattern.compile("^\\d{9,12}$");
     private static final Pattern MA_KHACH_HANG_PATTERN = Pattern.compile("^[A-Za-z][A-Za-z0-9]{0,24}$");
@@ -279,6 +282,9 @@ public class KhachHangService {
         findOrThrow(idKhachHang);
         DiaChiKhachHang diaChi = timDiaChi(idKhachHang, idDiaChi);
         validateDiaChi(req, idDiaChi);
+        if (Boolean.TRUE.equals(diaChi.getMacDinh()) && !Boolean.TRUE.equals(req.getMacDinh())) {
+            throw new IllegalArgumentException("Phải có ít nhất một địa chỉ mặc định");
+        }
         fillDiaChi(diaChi, req, Boolean.TRUE.equals(req.getMacDinh()));
         if (Boolean.TRUE.equals(req.getMacDinh())) {
             boMacDinhKhac(idKhachHang, diaChi.getId());
@@ -334,6 +340,9 @@ public class KhachHangService {
         checkLength(req.getTenDiaChi(), 100, "Tên địa chỉ");
         checkLength(req.getTinhThanhPho(), 100, "Tỉnh/Thành phố");
         checkLength(req.getPhuong(), 100, "Phường/Xã");
+        if (req.getDiaChiCuThe().trim().length() < 2) {
+            throw new IllegalArgumentException("Địa chỉ cụ thể phải có ít nhất 2 ký tự");
+        }
         checkLength(req.getDiaChiCuThe(), 255, "Địa chỉ cụ thể");
     }
 
@@ -357,7 +366,11 @@ public class KhachHangService {
         if (req == null || isBlank(req.getTenKhachHang())) {
             throw new IllegalArgumentException("Họ và tên không được để trống");
         }
-        checkLength(req.getTenKhachHang(), 150, "Họ và tên");
+        String tenChuanHoa = chuanHoaKhoangTrang(req.getTenKhachHang());
+        if (tenChuanHoa.length() < 2) {
+            throw new IllegalArgumentException("Họ và tên phải có ít nhất 2 ký tự");
+        }
+        checkLength(tenChuanHoa, 150, "Họ và tên");
         checkLength(req.getMaKhachHang(), 50, "Mã khách hàng");
         checkLength(req.getTenTaiKhoan(), 100, "Tên đăng nhập");
         checkLength(req.getMatKhau(), 127, "Mật khẩu");
@@ -405,8 +418,18 @@ public class KhachHangService {
                 throw new IllegalArgumentException("Email đã được sử dụng bởi khách hàng khác");
             }
         }
-        if (!isBlank(req.getSoDienThoai()) && !SO_DIEN_THAI_PATTERN.matcher(req.getSoDienThoai().trim()).matches()) {
-            throw new IllegalArgumentException("Số điện thoại phải bắt đầu bằng số 0 và gồm đúng 10 chữ số");
+        if (!isBlank(req.getSoDienThoai())) {
+            String sdt = req.getSoDienThoai().trim();
+            if (!SO_DIEN_THAI_PATTERN.matcher(sdt).matches()) {
+                throw new IllegalArgumentException(
+                    "Số điện thoại phải bắt đầu bằng số 0 (03, 05, 07, 08, 09) và gồm đúng 10 chữ số");
+            }
+            boolean trungSdt = taoMoi
+                ? khachHangRepository.existsBySoDienThoai(sdt)
+                : khachHangRepository.existsBySoDienThoaiAndIdNot(sdt, excludeId);
+            if (trungSdt) {
+                throw new IllegalArgumentException("Số điện thoại đã được sử dụng bởi khách hàng khác");
+            }
         }
         if (!isBlank(req.getSoCccd()) && !SO_CCCD_PATTERN.matcher(req.getSoCccd().trim()).matches()) {
             throw new IllegalArgumentException("Số CCCD không hợp lệ (gồm 9-12 chữ số, không chứa chữ cái)");
@@ -415,7 +438,8 @@ public class KhachHangService {
             throw new IllegalArgumentException("Ngày sinh không được ở tương lai");
         }
         // Không chỉ khi tạo: chặn gọi API trực tiếp để sửa ngày sinh thành chưa đủ tuổi.
-        String loiTuoi = DoTuoi.kiemTra(req.getNgaySinh(), TUOI_TOI_THIEU, THONG_BAO_TUOI);
+        String loiTuoi = DoTuoi.kiemTra(
+            req.getNgaySinh(), TUOI_TOI_THIEU, TUOI_TOI_DA, THONG_BAO_TUOI, THONG_BAO_TUOI_TOI_DA);
         if (loiTuoi != null) {
             throw new IllegalArgumentException(loiTuoi);
         }
@@ -444,7 +468,7 @@ public class KhachHangService {
         if (taoMoi || !isBlank(req.getMatKhau())) {
             khachHang.setMatKhau(isBlank(req.getMatKhau()) ? MAT_KHAU_MAC_DINH : req.getMatKhau().trim());
         }
-        khachHang.setTenKhachHang(req.getTenKhachHang().trim());
+        khachHang.setTenKhachHang(chuanHoaKhoangTrang(req.getTenKhachHang()));
         if (taoMoi || !isBlank(req.getEmail())) {
             khachHang.setEmail(trimToNull(req.getEmail()));
         }
@@ -765,6 +789,10 @@ public class KhachHangService {
             }
         }
         throw new IllegalArgumentException("Giới tính không hợp lệ (Nam / Nữ / Khác)");
+    }
+
+    private static String chuanHoaKhoangTrang(String s) {
+        return s == null ? "" : s.trim().replaceAll("\\s+", " ");
     }
 
     private static boolean isBlank(String s) {

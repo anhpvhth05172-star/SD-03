@@ -256,21 +256,30 @@ const isSubmitting = ref(false)
 
 const saveAttributeDirectly = async () => {
   formError.value = ''
-  const tenTrimmed = (modalForm.ten || '').trim()
+  const category = activeTab.value
+  const tenTrimmed = (modalForm.ten || '').trim().replace(/\s+/g, ' ')
   if (!tenTrimmed) {
     formError.value = 'Vui lòng nhập tên thuộc tính!'
     return
   }
-  if (activeTab.value === 'mau_sac' && modalForm.mo_ta && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(modalForm.mo_ta.trim())) {
+  const maxTenLen = category === 'thuong_hieu' ? 150 : category === 'kich_co' ? 50 : 100
+  if (tenTrimmed.length > maxTenLen) {
+    formError.value = `Tên ${activeTabInfo.value.label} tối đa ${maxTenLen} ký tự.`
+    return
+  }
+  if (/[<>\u0000-\u001F\u007F]/.test(tenTrimmed) || !/[\p{L}\p{N}]/u.test(tenTrimmed)) {
+    formError.value = 'Tên thuộc tính không hợp lệ (không được chỉ chứa ký tự đặc biệt)!'
+    return
+  }
+  if (category === 'mau_sac' && modalForm.mo_ta && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(modalForm.mo_ta.trim())) {
     formError.value = 'Mã màu phải đúng định dạng HEX, ví dụ #dc2626.'
     return
   }
-  if (tenTrimmed.length > 150 || (modalForm.mo_ta || '').trim().length > 500) {
-    formError.value = 'Tên tối đa 150 ký tự và mô tả tối đa 500 ký tự.'
+  if ((modalForm.mo_ta || '').trim().length > 500) {
+    formError.value = 'Mô tả tối đa 500 ký tự.'
     return
   }
 
-  const category = activeTab.value
   const isEdit = isEditing.value
   const label = activeTabInfo.value.label
   const currentId = editingId.value
@@ -282,8 +291,8 @@ const saveAttributeDirectly = async () => {
       return
     }
     const num = Number(formatted)
-    if (!Number.isFinite(num) || num <= 0) {
-      formError.value = 'Kích cỡ phải là số lớn hơn 0.'
+    if (!Number.isFinite(num) || num < 10 || num > 60) {
+      formError.value = 'Kích cỡ giày phải nằm trong khoảng từ 10 đến 60.'
       return
     }
   }
@@ -316,7 +325,8 @@ const saveAttributeDirectly = async () => {
       await fetchAttributes(category)
     } else {
       const errData = await res.json().catch(() => ({}))
-      const msg = errData.message || (isEdit ? 'Cập nhật thất bại!' : 'Thêm mới thất bại!')
+      const fieldErrs = errData?.errors && typeof errData.errors === 'object' ? Object.values(errData.errors).filter(Boolean).join('; ') : ''
+      const msg = fieldErrs || errData.message || (isEdit ? 'Cập nhật thất bại!' : 'Thêm mới thất bại!')
       formError.value = msg
       showToast(msg, 'warning')
     }

@@ -37,7 +37,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ThongKeService {
@@ -85,6 +87,15 @@ public class ThongKeService {
         return tien == null ? BigDecimal.ZERO : tien;
     }
 
+    private static void kiemTraKhoangNgay(LocalDate tu, LocalDate den) {
+        if (tu == null || den == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn đầy đủ từ ngày và đến ngày");
+        }
+        if (den.isBefore(tu)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu");
+        }
+    }
+
     private static final List<String> THU_TU_TRANG_THAI = List.of(
         "CHO_THANH_TOAN", "CHO_XAC_NHAN", "DA_XAC_NHAN", "CHO_GIAO_HANG", "DANG_GIAO_HANG",
         "GIAO_HANG_THAT_BAI", "DA_GIAO_HANG", "DA_HOAN_THANH", "DA_HUY", "DA_HOAN_TIEN"
@@ -104,6 +115,7 @@ public class ThongKeService {
     );
 
     public TongQuanDTO tongQuan(LocalDate tu, LocalDate den, String thuongHieu) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 
@@ -281,6 +293,7 @@ public class ThongKeService {
      * Dem don da huy/hoan tien trong khoang ngay (loai don da xoa).
      */
     public long demDonHuy(LocalDate tu, LocalDate den) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
         return thongKeRepository.findHoaDonTrongKhoang(tuDT, denDT).stream()
@@ -289,6 +302,7 @@ public class ThongKeService {
     }
 
     public List<TrangThaiDonDTO> trangThaiDon(LocalDate tu, LocalDate den, String thuongHieu) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 
@@ -549,6 +563,7 @@ public class ThongKeService {
     /* ---------------------------------- Thống kê theo ngày, thương hiệu, chi tiết đơn & bảng sản phẩm ---------------------------------- */
 
     public List<SanPhamTheoNgayDTO> sanPhamTheoNgay(LocalDate tu, LocalDate den, String thuongHieu) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 
@@ -612,6 +627,7 @@ public class ThongKeService {
     }
 
     public ThuongHieuThongKeResponse thuongHieuThongKe(LocalDate tu, LocalDate den) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 
@@ -653,6 +669,7 @@ public class ThongKeService {
     }
 
     public List<ThongKeSanPhamBangDTO> sanPhamBang(LocalDate tu, LocalDate den, String thuongHieu, String keyword) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 
@@ -742,6 +759,7 @@ public class ThongKeService {
         LocalDate tu, LocalDate den, String kpiType, String loaiDon, String hinhThucTT,
         String trangThai, String keyword, String thuongHieu
     ) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 
@@ -833,6 +851,7 @@ public class ThongKeService {
     public List<SanPhamDaBanChiTietDTO> sanPhamDaBanChiTiet(
         LocalDate tu, LocalDate den, String thuongHieu, String keyword
     ) {
+        kiemTraKhoangNgay(tu, den);
         LocalDateTime tuDT = tu.atStartOfDay();
         LocalDateTime denDT = den.plusDays(1).atStartOfDay();
 

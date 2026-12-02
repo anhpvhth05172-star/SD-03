@@ -9,6 +9,7 @@ import { listVouchers, suDungCuaToi } from "@/api/voucher";
 import { getProvinces, getWards, getServices, tinhPhi, getFreeshipConfig } from "@/api/shipping";
 import { notifyConfirm, notifySuccess, notifyWarning, notifyError } from "@/utils/notify";
 import { getUser, isKhachHangDangNhap } from "@/utils/auth";
+import { emailHopLe, chuanHoaKhoangTrang } from "@/utils/validate";
 
 const route = useRoute();
 const { cart, cartTotal: storeCartTotal, money } = store;
@@ -678,7 +679,7 @@ watch([provinceId, wardId, serviceTypeId, currentSelectedSavedAddr], async ([pro
     shippingFee.value = provName
       ? getEstimatedShippingFee(provName, '')
       : SHIP_FEE;
-    toProvinceId.value = selectedProvince.value ? (Number(selectedProvince.value.id) || 201) : null;
+    toProvinceId.value = selectedProvince.value ? (Number(selectedProvince.value.id) || null) : null;
     toDistrictId.value = null;
     toWardCode.value = "";
     shippingLoading.value = false;
@@ -698,9 +699,9 @@ watch([provinceId, wardId, serviceTypeId, currentSelectedSavedAddr], async ([pro
     });
     if (requestId !== shippingRequestId) return;
     shippingFee.value = Number(result.shippingFee || getEstimatedShippingFee(provName, wardName));
-    toProvinceId.value = Number(result.toProvinceId || selectedProvince.value?.id) || 201;
-    toDistrictId.value = Number(result.toDistrictId || 0) || 1;
-    toWardCode.value = String(result.toWardCode || selectedWard.value?.id || "001");
+    toProvinceId.value = Number(result.toProvinceId || selectedProvince.value?.id) || null;
+    toDistrictId.value = Number(result.toDistrictId || 0) || null;
+    toWardCode.value = String(result.toWardCode || selectedWard.value?.id || "");
     if (result.toDistrictId) {
       try {
         const services = await getServices(result.toDistrictId);
@@ -715,9 +716,9 @@ watch([provinceId, wardId, serviceTypeId, currentSelectedSavedAddr], async ([pro
     console.warn("[Checkout] Không tính được phí GHN tự động, dùng phí dự phòng:", error.message);
     shippingError.value = "";
     shippingFee.value = getEstimatedShippingFee(provName, wardName);
-    toProvinceId.value = Number(selectedProvince.value?.id) || 201;
-    toDistrictId.value = 1;
-    toWardCode.value = "001";
+    toProvinceId.value = Number(selectedProvince.value?.id) || null;
+    toDistrictId.value = null;
+    toWardCode.value = String(selectedWard.value?.id || "");
   } finally {
     if (requestId === shippingRequestId) shippingLoading.value = false;
   }
@@ -899,7 +900,7 @@ const voucherIsAvailable = (v) => {
   const now = new Date();
   const end = v.ngayKetThuc ? new Date(v.ngayKetThuc) : null;
   return v.trangThai !== false
-    && (!v.soLuong || Number(v.soLuongDaSuDung || 0) < Number(v.soLuong))
+    && (v.soLuong == null || Number(v.soLuongDaSuDung || 0) < Number(v.soLuong))
     && (!v.ngayBatDau || now >= new Date(v.ngayBatDau))
     && (!end || now <= end);
 };
@@ -1328,6 +1329,22 @@ async function submit() {
   errors.ward = "";
   errors.address = "";
 
+  if (!Array.isArray(checkoutItems.value) || checkoutItems.value.length === 0) {
+    submitError.value = "Giỏ hàng của bạn đang trống.";
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(PAY_METHOD_ID, f.pay)) {
+    submitError.value = "Phương thức thanh toán không hợp lệ.";
+    return;
+  }
+  const cleanNote = (f.note || "").trim();
+  if (cleanNote.length > 1000) {
+    submitError.value = "Ghi chú đơn hàng tối đa 1000 ký tự.";
+    return;
+  }
+
+  const PHONE_VN_RE = /^0[35789]\d{8}$/;
+
   if (isLoggedIn.value) {
     if (!currentSelectedSavedAddr.value) {
       submitError.value = "Vui lòng thêm địa chỉ nhận hàng trước khi đặt hàng!";
@@ -1335,37 +1352,71 @@ async function submit() {
       return;
     }
     syncLoggedInContactFromAddress(currentSelectedSavedAddr.value);
-    errors.name = f.name.trim() ? "" : "Vui lòng nhập họ và tên.";
-    errors.phone = /^0\d{9}$/.test(f.phone.trim())
+    const cleanName = chuanHoaKhoangTrang(f.name);
+    f.name = cleanName;
+    errors.name = !cleanName
+      ? "Vui lòng nhập họ và tên."
+      : cleanName.length < 2
+        ? "Họ và tên phải có ít nhất 2 ký tự."
+        : cleanName.length > 150
+          ? "Họ và tên tối đa 150 ký tự."
+          : "";
+    errors.phone = PHONE_VN_RE.test(f.phone.trim())
       ? ""
-      : "Số điện thoại gồm 10 số, bắt đầu bằng 0.";
+      : "Số điện thoại phải gồm 10 số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.";
     if (!f.email && customer.value?.email) {
       f.email = customer.value.email;
     }
-    errors.address = currentSelectedSavedAddr.value?.address
-      ? ""
-      : "Vui lòng chọn hoặc thêm địa chỉ nhận hàng.";
+    const savedAddrText = String(currentSelectedSavedAddr.value?.address || "").trim();
+    errors.address = !savedAddrText
+      ? "Vui lòng chọn hoặc thêm địa chỉ nhận hàng."
+      : savedAddrText.length > 500
+        ? "Địa chỉ nhận hàng tối đa 500 ký tự."
+        : "";
   } else {
-    errors.name = f.name.trim() ? "" : "Vui lòng nhập họ và tên người nhận.";
-    errors.phone = /^0\d{9}$/.test(f.phone.trim())
+    const cleanName = chuanHoaKhoangTrang(f.name);
+    f.name = cleanName;
+    errors.name = !cleanName
+      ? "Vui lòng nhập họ và tên người nhận."
+      : cleanName.length < 2
+        ? "Họ và tên phải có ít nhất 2 ký tự."
+        : cleanName.length > 150
+          ? "Họ và tên tối đa 150 ký tự."
+          : "";
+    errors.phone = PHONE_VN_RE.test(f.phone.trim())
       ? ""
-      : "Số điện thoại phải gồm 10 số, bắt đầu bằng 0.";
+      : "Số điện thoại phải gồm 10 số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.";
     errors.province = provinceId.value ? "" : "Vui lòng chọn Tỉnh / Thành phố.";
     errors.ward = wardId.value ? "" : "Vui lòng chọn Phường / Xã.";
-    errors.address = f.address.trim()
-      ? ""
-      : "Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường...).";
+    const cleanAddr = chuanHoaKhoangTrang(f.address);
+    f.address = cleanAddr;
+    errors.address = !cleanAddr
+      ? "Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường...)."
+      : cleanAddr.length < 2
+        ? "Địa chỉ cụ thể phải có ít nhất 2 ký tự."
+        : cleanAddr.length > 500
+          ? "Địa chỉ nhận hàng tối đa 500 ký tự."
+          : "";
   }
 
-  if (!f.email || !f.email.trim()) {
+  const trimmedEmail = (f.email || "").trim();
+  const emailFormatErr = emailHopLe(trimmedEmail);
+  if (!trimmedEmail) {
     errors.email = "Vui lòng nhập địa chỉ email nhận thông báo đơn hàng.";
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) {
+  } else if (emailFormatErr) {
     errors.email = "Địa chỉ email không đúng định dạng (VD: nguyenvan@gmail.com).";
+  } else if (trimmedEmail.length > 150) {
+    errors.email = "Địa chỉ email tối đa 150 ký tự.";
   }
 
   if (errors.name || errors.phone || errors.email || errors.province || errors.ward || errors.address) {
     submitError.value =
       errors.name || errors.phone || errors.email || errors.province || errors.ward || errors.address;
+    return;
+  }
+  if ((fullDeliveryAddress.value || "").trim().length > 500) {
+    errors.address = "Địa chỉ nhận hàng đầy đủ tối đa 500 ký tự.";
+    submitError.value = errors.address;
     return;
   }
   if (shippingLoading.value) {
@@ -1376,11 +1427,7 @@ async function submit() {
   const voucherOk = await verifyAndHandleVoucherBeforeCheckout();
   if (!voucherOk) return;
 
-  if (!toProvinceId.value) toProvinceId.value = Number(selectedProvince.value?.id) || 201;
-  if (!toDistrictId.value || toDistrictId.value === 1) {
-    toDistrictId.value = 1;
-    toWardCode.value = "001";
-  }
+  if (!toProvinceId.value) toProvinceId.value = Number(selectedProvince.value?.id) || null;
 
   submitting.value = true;
 
@@ -1962,7 +2009,7 @@ const confirmQrPayment = async () => {
             <div class="row g-3">
               <div class="col-12">
                 <label class="co-label">Email nhận thông báo đơn hàng <span class="text-danger">*</span></label>
-                <input v-model="f.email" type="email" class="form-control co-input"
+                <input v-model="f.email" type="email" maxlength="150" class="form-control co-input"
                   :class="{ 'is-invalid': errors.email }"
                   placeholder="Nhập địa chỉ email để nhận hóa đơn (ví dụ: nguyenvan@gmail.com)" />
                 <div class="invalid-feedback">{{ errors.email }}</div>
@@ -1970,7 +2017,7 @@ const confirmQrPayment = async () => {
               <div v-if="shippingError" class="col-12 small text-danger">{{ shippingError }}</div>
               <div class="col-12">
                 <label class="co-label">Ghi chú (không bắt buộc)</label>
-                <textarea v-model="f.note" rows="2" class="form-control co-input"
+                <textarea v-model="f.note" rows="2" maxlength="1000" class="form-control co-input"
                   placeholder="Ghi chú về đơn hàng, thời gian nhận hàng..."></textarea>
               </div>
             </div>
@@ -1980,7 +2027,7 @@ const confirmQrPayment = async () => {
           <div v-else class="row g-3">
             <div class="col-md-6">
               <label class="co-label">Họ và tên người nhận <span class="text-danger">*</span></label>
-              <input v-model="f.name" type="text" class="form-control co-input"
+              <input v-model="f.name" type="text" maxlength="150" class="form-control co-input"
                 :class="{ 'is-invalid': errors.name }"
                 placeholder="Nhập họ và tên người nhận"
                 @input="errors.name = ''" />
@@ -1989,7 +2036,7 @@ const confirmQrPayment = async () => {
 
             <div class="col-md-6">
               <label class="co-label">Số điện thoại <span class="text-danger">*</span></label>
-              <input v-model="f.phone" type="tel" maxlength="11" class="form-control co-input"
+              <input v-model="f.phone" type="tel" maxlength="10" class="form-control co-input"
                 :class="{ 'is-invalid': errors.phone }"
                 placeholder="Nhập SĐT 10 số (VD: 0987654321)"
                 @input="errors.phone = ''" />
@@ -1998,7 +2045,7 @@ const confirmQrPayment = async () => {
 
             <div class="col-12">
               <label class="co-label">Email nhận thông báo đơn hàng <span class="text-danger">*</span></label>
-              <input v-model="f.email" type="email" class="form-control co-input"
+              <input v-model="f.email" type="email" maxlength="150" class="form-control co-input"
                 :class="{ 'is-invalid': errors.email }"
                 placeholder="Nhập địa chỉ email để nhận hóa đơn (ví dụ: nguyenvan@gmail.com)"
                 @input="errors.email = ''" />
@@ -2038,7 +2085,7 @@ const confirmQrPayment = async () => {
 
             <div class="col-12">
               <label class="co-label">Địa chỉ cụ thể (Số nhà, ngõ, tên đường...) <span class="text-danger">*</span></label>
-              <input v-model="f.address" type="text" class="form-control co-input"
+              <input v-model="f.address" type="text" maxlength="500" class="form-control co-input"
                 :class="{ 'is-invalid': errors.address }"
                 placeholder="VD: Số 120 đường Cầu Giấy, Tòa nhà Discovery..."
                 @input="errors.address = ''" />
@@ -2049,7 +2096,7 @@ const confirmQrPayment = async () => {
 
             <div class="col-12">
               <label class="co-label">Ghi chú (không bắt buộc)</label>
-              <textarea v-model="f.note" rows="2" class="form-control co-input"
+              <textarea v-model="f.note" rows="2" maxlength="1000" class="form-control co-input"
                 placeholder="Ghi chú về đơn hàng, thời gian nhận hàng..."></textarea>
             </div>
           </div>

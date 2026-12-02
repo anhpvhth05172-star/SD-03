@@ -39,19 +39,21 @@ public class XuatXuServiceImpl implements XuatXuService {
     @Override
     @Transactional
     public AttributeResponse create(AttributeRequest request) {
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Xuất xứ");
         if (xuatXuRepository.existsByTenXuatXuIgnoreCase(name)) {
             throw new DuplicateRecordException("Tên Xuất xứ '" + name + "' đã tồn tại trong hệ thống!");
         }
 
-        String ma = request.getMa();
-        if (ma == null || ma.trim().isEmpty()) {
-            ma = String.format("XX%03d", xuatXuRepository.count() + 1);
-        } else {
-            ma = ma.trim().toUpperCase();
-        }
+        String ma = ThuocTinhValidator.resolveCode(
+                request.getMa(),
+                "XX",
+                xuatXuRepository.count() + 1,
+                xuatXuRepository::existsByMaXuatXuIgnoreCase,
+                "Xuất xứ"
+        );
+        String moTa = ThuocTinhValidator.normalizeDescription(request.getMoTa());
 
-        XuatXu entity = new XuatXu(null, ma, name, request.getMoTa() != null ? request.getMoTa().trim() : "", request.getTrangThai() != null ? request.getTrangThai() : true);
+        XuatXu entity = new XuatXu(null, ma, name, moTa, request.getTrangThai() != null ? request.getTrangThai() : true);
         XuatXu saved = xuatXuRepository.save(entity);
         return toResponse(saved);
     }
@@ -60,15 +62,25 @@ public class XuatXuServiceImpl implements XuatXuService {
     @Transactional
     public AttributeResponse update(Long id, AttributeRequest request) {
         XuatXu entity = findById(id);
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Xuất xứ");
 
         if (xuatXuRepository.existsByTenXuatXuIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateRecordException("Tên Xuất xứ '" + name + "' đã tồn tại ở bản ghi khác!");
         }
+        if (request.getMa() != null && !request.getMa().trim().isEmpty()) {
+            String maMoi = request.getMa().trim().toUpperCase();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã Xuất xứ không được vượt quá 50 ký tự!");
+            }
+            if (xuatXuRepository.existsByMaXuatXuIgnoreCaseAndIdNot(maMoi, id)) {
+                throw new DuplicateRecordException("Mã Xuất xứ '" + maMoi + "' đã tồn tại ở bản ghi khác!");
+            }
+            entity.setMaXuatXu(maMoi);
+        }
 
         entity.setTenXuatXu(name);
         if (request.getMoTa() != null) {
-            entity.setMoTa(request.getMoTa().trim());
+            entity.setMoTa(ThuocTinhValidator.normalizeDescription(request.getMoTa()));
         }
         if (request.getTrangThai() != null) {
             entity.setTrangThai(request.getTrangThai());

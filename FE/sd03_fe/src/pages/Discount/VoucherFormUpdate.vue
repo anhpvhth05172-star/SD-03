@@ -31,6 +31,7 @@ const form = reactive({
   percent: null,
   startDate: "",
   endDate: "",
+  trangThai: true,
   productIds: [], // id biến thể (san_pham_chi_tiet)
 });
 
@@ -132,7 +133,10 @@ watch([selectedProductIds, () => form.productIds], () => touch("productIds"), {
 const errors = computed(() => {
   const e = {};
 
-  if (!form.name) e.name = "Vui lòng nhập tên đợt giảm giá.";
+  const tenDot = (form.name || "").trim().replace(/\s+/g, " ");
+  if (!tenDot) e.name = "Vui lòng nhập tên đợt giảm giá.";
+  else if (tenDot.length < 2 || tenDot.length > 200)
+    e.name = "Tên đợt phải từ 2 đến 200 ký tự.";
 
   if (form.percent === null || form.percent === "")
     e.percent = "Vui lòng nhập mức giảm (%).";
@@ -151,8 +155,8 @@ const errors = computed(() => {
   if (!form.endDate) e.endDate = "Vui lòng chọn ngày kết thúc.";
   else if (form.endDate < nowStr.value)
     e.endDate = "Ngày kết thúc không được ở trong quá khứ.";
-  else if (form.startDate && form.endDate < form.startDate)
-    e.endDate = "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.";
+  else if (form.startDate && form.endDate <= form.startDate)
+    e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
 
   if (selectedProductIds.value.length === 0)
     e.productIds = "Vui lòng chọn ít nhất 1 sản phẩm.";
@@ -251,6 +255,7 @@ const loadDetail = async () => {
     form.percent = data.phanTramGiam ?? null;
     form.startDate = toDatetimeLocal(data.ngayBatDau);
     form.endDate = toDatetimeLocal(data.ngayKetThuc);
+    form.trangThai = data.trangThai ?? true;
     originalStartDate.value = form.startDate;
 
     // Backend trả về mảng sanPhams (các biến thể đã chọn)
@@ -409,11 +414,11 @@ const submit = async () => {
   const data = {
     id: form.id,
     maDotGiamGia: form.code,
-    tenDotGiamGia: form.name,
+    tenDotGiamGia: (form.name || "").trim().replace(/\s+/g, " "),
     phanTramGiam: form.percent,
     ngayBatDau: toLocalDateTime(form.startDate),
     ngayKetThuc: toLocalDateTime(form.endDate),
-    trangThai: true,
+    trangThai: form.trangThai,
     moTa: null,
     danhSachSanPhamChiTietId: form.productIds,
   };

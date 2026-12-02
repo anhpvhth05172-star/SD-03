@@ -60,6 +60,8 @@ public class NhanVienService {
     private static final String TRANG_THAI_KHOA = "Đã khóa";
     public static final int TUOI_TOI_THIEU = 18;
     public static final String THONG_BAO_TUOI ="Nhân viên phải đủ 18 tuổi.";
+    public static final int TUOI_TOI_DA = 65;
+    public static final String THONG_BAO_TUOI_TOI_DA = "Nhân viên không được quá 65 tuổi.";
     private static final int SO_LAN_TAO = 5;
     private static final int SO_MA_TOI_DA = 1_000_000;
     private static final int GUI_EMAIL_TOI_DA = 500;
@@ -71,7 +73,7 @@ public class NhanVienService {
         {"KHAC", "Khác"}
     };
     private static final Pattern EMAIL_PATTERN = Pattern.compile("^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$");
-    private static final Pattern SO_DIEN_THAI_PATTERN = Pattern.compile("^0\\d{9}$");
+    private static final Pattern SO_DIEN_THAI_PATTERN = Pattern.compile("^0[35789]\\d{8}$");
     private static final Pattern MA_NHAN_VIEN_PATTERN = Pattern.compile("^[A-Za-z][A-Za-z0-9]{0,24}$");
     private static final String[] MA_VAI_TRO_HOP_LE = {"ADMIN", "STAFF"};
     private static final String[] COT_EXCEL = {
@@ -554,7 +556,11 @@ public class NhanVienService {
         if (req == null || isBlank(req.getTenTaiKhoan())) {
             throw new IllegalArgumentException("Tên nhân viên không được để trống");
         }
-        checkLength(req.getTenTaiKhoan(), 100, "Tên nhân viên");
+        String tenChuan = chuanHoaKhoangTrang(req.getTenTaiKhoan());
+        if (tenChuan.length() < 2) {
+            throw new IllegalArgumentException("Tên nhân viên phải có ít nhất 2 ký tự");
+        }
+        checkLength(tenChuan, 100, "Tên nhân viên");
         checkLength(req.getMaNhanVien(), MaNhanVien.TOI_DA, "Mã nhân viên");
         checkLength(req.getMatKhau(), 127, "Mật khẩu");
         checkLength(req.getEmail(), 150, "Email");
@@ -562,6 +568,9 @@ public class NhanVienService {
         checkLength(req.getQueQuan(), 150, "Quê quán");
         checkLength(req.getPhuong(), 100, "Phường");
         checkLength(req.getDiaChiCuThe(), 255, "Địa chỉ cụ thể");
+        if (!isBlank(req.getDiaChiCuThe()) && req.getDiaChiCuThe().trim().length() < 2) {
+            throw new IllegalArgumentException("Địa chỉ cụ thể phải có ít nhất 2 ký tự");
+        }
         // anhNhanVien lưu chuỗi Base64 hoặc URL nên không giới hạn 1000 ký tự
         checkLength(req.getNguoiCapNhat(), 100, "Người cập nhật");
 
@@ -624,7 +633,8 @@ public class NhanVienService {
         if (req.getNgaySinh() != null && req.getNgaySinh().isAfter(LocalDate.now())) {
             throw new IllegalArgumentException("Ngày sinh không được ở tương lai");
         }
-        String loiTuoi = DoTuoi.kiemTra(req.getNgaySinh(), TUOI_TOI_THIEU, THONG_BAO_TUOI);
+        String loiTuoi = DoTuoi.kiemTra(
+            req.getNgaySinh(), TUOI_TOI_THIEU, TUOI_TOI_DA, THONG_BAO_TUOI, THONG_BAO_TUOI_TOI_DA);
         if (loiTuoi != null) {
             throw new IllegalArgumentException(loiTuoi);
         }
@@ -649,12 +659,13 @@ public class NhanVienService {
     }
 
     private void fill(NhanVien nhanVien, NhanVienRequest req, boolean taoMoi) {
+        String tenChuan = chuanHoaKhoangTrang(req.getTenTaiKhoan());
         if (taoMoi) {
-            nhanVien.setMaNhanVien(chonMaNhanVien(req.getMaNhanVien(), req.getTenTaiKhoan()));
+            nhanVien.setMaNhanVien(chonMaNhanVien(req.getMaNhanVien(), tenChuan));
         } else if (!isBlank(req.getMaNhanVien())) {
             nhanVien.setMaNhanVien(req.getMaNhanVien().trim());
         }
-        nhanVien.setTenTaiKhoan(req.getTenTaiKhoan().trim());
+        nhanVien.setTenTaiKhoan(tenChuan);
         if (taoMoi || !isBlank(req.getMatKhau())) {
             nhanVien.setMatKhau(isBlank(req.getMatKhau()) ? MAT_KHAU_MAC_DINH : req.getMatKhau().trim());
         }
@@ -785,6 +796,10 @@ public class NhanVienService {
 
     private static boolean isBlank(String s) {
         return s == null || s.isBlank();
+    }
+
+    private static String chuanHoaKhoangTrang(String s) {
+        return s == null ? "" : s.trim().replaceAll("\\s+", " ");
     }
 
     private static void checkLength(String value, int max, String fieldName) {

@@ -93,8 +93,14 @@ public class LichLamViecService {
 
     @Transactional
     public LichLamViecDTO create(LichLamViecRequest req) {
-        NhanVien nv = nvRepo.findByMaNhanVien(req.maNhanVien())
+        if (req == null || req.maNhanVien() == null || req.maNhanVien().isBlank() || req.idCa() == null || req.ngay() == null) {
+            throw new IllegalArgumentException("Vui lòng nhập đầy đủ nhân viên, ca làm và ngày làm việc");
+        }
+        NhanVien nv = nvRepo.findByMaNhanVien(req.maNhanVien().trim())
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhân viên " + req.maNhanVien()));
+        if (!Boolean.TRUE.equals(nv.getTrangThai())) {
+            throw new IllegalArgumentException("Nhân viên đã ngừng hoạt động, không thể xếp lịch");
+        }
         kiemTraQuyenChinhSuaNhanVien(nv.getId(), "Nhân viên không được thêm lịch làm việc cho nhân viên khác");
         CaLam ca = timCaBat(req.idCa());
         kiemTraTrung(null, nv.getId(), req.ngay(), ca.getId());
@@ -108,13 +114,19 @@ public class LichLamViecService {
 
     @Transactional
     public LichLamViecDTO update(Long id, LichLamViecRequest req) {
+        if (req == null || req.maNhanVien() == null || req.maNhanVien().isBlank() || req.idCa() == null || req.ngay() == null) {
+            throw new IllegalArgumentException("Vui lòng nhập đầy đủ nhân viên, ca làm và ngày làm việc");
+        }
         LichLamViec existing = lichRepo.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy lịch làm việc"));
         if (existing.getNhanVien() != null) {
             kiemTraQuyenChinhSuaNhanVien(existing.getNhanVien().getId(), "Nhân viên không được sửa lịch làm việc của nhân viên khác");
         }
-        NhanVien nv = nvRepo.findByMaNhanVien(req.maNhanVien())
+        NhanVien nv = nvRepo.findByMaNhanVien(req.maNhanVien().trim())
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhân viên " + req.maNhanVien()));
+        if (!Boolean.TRUE.equals(nv.getTrangThai())) {
+            throw new IllegalArgumentException("Nhân viên đã ngừng hoạt động, không thể xếp lịch");
+        }
         kiemTraQuyenChinhSuaNhanVien(nv.getId(), "Nhân viên không được chuyển lịch làm việc sang nhân viên khác");
         CaLam ca = timCaBat(req.idCa());
         kiemTraTrung(id, nv.getId(), req.ngay(), ca.getId());
@@ -156,13 +168,16 @@ public class LichLamViecService {
     @Transactional
     public XepTuDongResponse xepTuDong(XepTuDongRequest req) {
         kiemTraQuyenAdmin("Chỉ quản trị viên mới được xếp ca tự động");
+        if (req == null) {
+            throw new IllegalArgumentException("Thông tin xếp ca tự động không được để trống");
+        }
         LocalDate tuNgay = req.tuNgay() != null ? req.tuNgay() : (req.ngay() != null ? req.ngay() : LocalDate.now());
         LocalDate denNgay = req.denNgay() != null ? req.denNgay() : (req.ngay() != null ? req.ngay() : tuNgay);
 
         if (tuNgay.isAfter(denNgay)) {
             throw new IllegalArgumentException("Từ ngày không được sau đến ngày");
         }
-        if (tuNgay.plusDays(62).isBefore(denNgay)) {
+        if (tuNgay.plusDays(60).isBefore(denNgay)) {
             throw new IllegalArgumentException("Khoảng thời gian xếp lịch tối đa là 60 ngày");
         }
 

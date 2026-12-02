@@ -81,10 +81,13 @@ const onMoneyInput = (key, e) => {
 
 const errors = computed(() => {
   const e = {};
-  if (!form.name) e.name = "Vui lòng nhập tên phiếu giảm giá.";
+  const ten = (form.name || "").trim().replace(/\s+/g, " ");
+  if (!ten) e.name = "Vui lòng nhập tên phiếu giảm giá.";
+  else if (ten.length < 2 || ten.length > 200)
+    e.name = "Tên phiếu phải từ 2 đến 200 ký tự.";
 
-  if (!form.quantity || form.quantity < 1)
-    e.quantity = "Số lượng phải lớn hơn hoặc bằng 1.";
+  if (!form.quantity || !Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1)
+    e.quantity = "Số lượng phải là số nguyên lớn hơn hoặc bằng 1.";
 
   if (form.minOrder === null || form.minOrder < 0)
     e.minOrder = "Vui lòng nhập đơn hàng tối thiểu.";
@@ -96,9 +99,11 @@ const errors = computed(() => {
       form.discountValue > 100
     )
       e.discountValue = "Mức giảm (%) phải nằm trong khoảng từ 1% đến 100%.";
-  } else if (!form.discountValue || form.discountValue <= 0) {
-    e.discountValue = "Số tiền giảm phải lớn hơn 0.";
-  } else if (form.minOrder !== null && form.discountValue > form.minOrder) {
+    if (form.maxDiscount !== null && form.maxDiscount !== "" && Number(form.maxDiscount) <= 0)
+      e.maxDiscount = "Mức giảm tối đa phải lớn hơn 0.";
+  } else if (!form.discountValue || form.discountValue < 1000) {
+    e.discountValue = "Số tiền giảm tối thiểu phải từ 1.000đ trở lên.";
+  } else if (form.minOrder !== null && form.minOrder > 0 && form.discountValue > form.minOrder) {
     e.discountValue = "Số tiền giảm không được lớn hơn đơn hàng tối thiểu.";
   }
 
@@ -112,8 +117,8 @@ const errors = computed(() => {
     e.endDate = "Vui lòng chọn ngày kết thúc.";
   } else if (form.endDate < nowStr.value) {
     e.endDate = "Ngày kết thúc không được ở quá khứ.";
-  } else if (form.startDate && form.endDate < form.startDate) {
-    e.endDate = "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.";
+  } else if (form.startDate && form.endDate <= form.startDate) {
+    e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
   }
 
   if (isPrivate.value && form.customerIds.length === 0)
@@ -229,7 +234,7 @@ const submit = async () => {
 
   const data = {
     maPhieuGiamGia: form.code,
-    tenPhieuGiamGia: form.name,
+    tenPhieuGiamGia: (form.name || "").trim().replace(/\s+/g, " "),
     loaiGiamGia: LOAI_GIAM[form.discountType],
     giaTriGiam: form.discountValue,
     giamToiDa:

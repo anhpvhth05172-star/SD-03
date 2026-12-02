@@ -79,7 +79,7 @@ public class GioHangService {
         int soLuongMoiCuaDong = soLuongHienTaiCuaDong + req.getSoLuong();
         int tongSoLuongMoiCuaCtsp = soLuongTrongGioCungCtsp + req.getSoLuong();
 
-        if (soLuongMoiCuaDong > MAX_SO_LUONG_MOI_DONG) {
+        if (tongSoLuongMoiCuaCtsp > MAX_SO_LUONG_MOI_DONG) {
             throw new IllegalArgumentException("Mỗi sản phẩm chỉ được mua tối đa " + MAX_SO_LUONG_MOI_DONG
                     + " trong một giỏ hàng (hiện có " + soLuongTrongGioCungCtsp + ")");
         }
@@ -168,7 +168,11 @@ public class GioHangService {
                 .filter(i -> !i.getId().equals(item.getId()) && i.getSanPhamChiTiet() != null && Objects.equals(i.getSanPhamChiTiet().getId(), spct.getId()))
                 .mapToInt(i -> i.getSoLuong() != null ? i.getSoLuong() : 0)
                 .sum();
-        if (req.getSoLuong() + soLuongKhacCuaCtsp > tonKho) {
+        int tongMoiCuaCtsp = req.getSoLuong() + soLuongKhacCuaCtsp;
+        if (tongMoiCuaCtsp > MAX_SO_LUONG_MOI_DONG) {
+            throw new IllegalArgumentException("Mỗi sản phẩm chỉ được mua tối đa " + MAX_SO_LUONG_MOI_DONG + " trong một giỏ hàng");
+        }
+        if (tongMoiCuaCtsp > tonKho) {
             throw new IllegalArgumentException("Kho chỉ còn " + tonKho + " sản phẩm (các dòng khác đang giữ " + soLuongKhacCuaCtsp + ")");
         }
 

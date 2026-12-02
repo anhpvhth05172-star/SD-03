@@ -8,6 +8,7 @@ import { getProvinces, getWards, getServices, tinhPhi, getFreeshipConfig } from 
 import { DS_63_TINH_THANH } from '@/api/diaGioi'
 import { notifySuccess, notifyWarning, notifyToastWarning, notifyToast, notifyToastInfo, notifyError, notifyConfirm } from '@/utils/notify'
 import { formatVnd, formatDateTime } from '@/utils/format'
+import { chuanHoaKhoangTrang, emailHopLe } from '@/utils/validate'
 import { getDangMo, moCa, getTongKet, ketCa, getDanhSachCaLam } from '@/api/giaoCa'
 import { inBienLaiDoiSoatK80 } from '@/utils/printShiftReceipt'
 import PaginationBar from '@/components/PaginationBar.vue'
@@ -196,9 +197,34 @@ const openKetCaModal = async () => {
 
 const handleKetCaSubmit = async () => {
   if (!activeShift.value?.id) return
+  const tienThucTe = Number(ketCaForm.tienThucTe)
+  if (!Number.isFinite(tienThucTe) || tienThucTe < 0) {
+    notifyWarning('Số tiền không hợp lệ', 'Tiền mặt thực đếm cuối ca không được là số âm!')
+    return
+  }
+  const tienChi = Number(ketCaForm.tienChi ?? 0)
+  if (!Number.isFinite(tienChi) || tienChi < 0) {
+    notifyWarning('Số tiền không hợp lệ', 'Tiền chi phát sinh trong ca không được là số âm!')
+    return
+  }
+  const tienDuKienGoc = Number(ketCaSummary.value?.tienDuKien || 0)
+  if (tienChi > tienDuKienGoc) {
+    notifyWarning('Tiền chi không hợp lệ', `Tiền chi (${formatVnd(tienChi)}) không được vượt quá tiền mặt dự kiến (${formatVnd(tienDuKienGoc)})!`)
+    return
+  }
   const diff = chenhLechKetCa.value
-  if (diff !== 0 && !ketCaForm.lyDoLech?.trim()) {
+  const lyDoTrim = (ketCaForm.lyDoLech || '').trim()
+  if (diff !== 0 && !lyDoTrim) {
     notifyWarning('Thiếu lý do giải trình', `Phát hiện chênh lệch tiền mặt (${formatVnd(diff)}). Vui lòng nhập lý do giải trình trước khi đóng ca!`)
+    return
+  }
+  if (lyDoTrim.length > 255) {
+    notifyWarning('Lý do quá dài', 'Lý do giải trình chênh lệch tối đa 255 ký tự!')
+    return
+  }
+  const ghiChuTrim = (ketCaForm.ghiChu || '').trim()
+  if (ghiChuTrim.length > 255) {
+    notifyWarning('Ghi chú quá dài', 'Ghi chú bàn giao ca tối đa 255 ký tự!')
     return
   }
   ketCaSubmitting.value = true
@@ -1114,7 +1140,16 @@ const updateCartItemQty = async (item, rawNewQty, event = null) => {
           'Hủy'
         )
         if (confirmChange) {
-          const qtyToAdd = newQty - item.quantity
+          const maxAllowedForPriceChange = getMaxAllowedForCartItem(item)
+          const cappedNewQty = Math.min(newQty, maxAllowedForPriceChange)
+          if (newQty > maxAllowedForPriceChange) {
+            notifyToastWarning('Vượt quá tồn kho khả dụng!', `Tối đa có thể đặt cho đơn này là ${maxAllowedForPriceChange} sản phẩm.`)
+          }
+          const qtyToAdd = cappedNewQty - Number(item.quantity || 0)
+          if (qtyToAdd <= 0) {
+            if (event?.target) event.target.value = item.quantity
+            return
+          }
           const freshOriginalPrice = Number(targetProd.price || targetProd.giaBan || effectivePrice)
           const freshDiscountStr = targetProd.discount || (targetProd.phanTramGiam ? `-${Math.round(targetProd.phanTramGiam)}%` : null)
           const existingSamePrice = currentOrder.value.cart.find(
@@ -1717,13 +1752,14 @@ const onQuickAddressProvinceChange = async () => {
 }
 
 const submitQuickAddAddress = async () => {
-  if (!quickAddressForm.recipientName?.trim()) {
-    notifyWarning('Thiếu thông tin', 'Vui lòng nhập họ tên người nhận hàng!')
+  const cleanRecipient = chuanHoaKhoangTrang(quickAddressForm.recipientName)
+  if (!cleanRecipient || cleanRecipient.length < 2 || cleanRecipient.length > 150) {
+    notifyWarning('Tên người nhận không hợp lệ', 'Vui lòng nhập họ tên người nhận từ 2 đến 150 ký tự!')
     return
   }
-  const phoneClean = (quickAddressForm.recipientPhone || '').trim().replace(/\D/g, '')
-  if (!phoneClean || phoneClean.length < 10 || phoneClean.length > 11) {
-    notifyWarning('SĐT không hợp lệ', 'Vui lòng nhập số điện thoại người nhận hợp lệ (10-11 chữ số)!')
+  const phoneClean = (quickAddressForm.recipientPhone || '').trim()
+  if (!/^0[35789]\d{8}$/.test(phoneClean)) {
+    notifyWarning('SĐT không hợp lệ', 'Số điện thoại người nhận phải gồm đúng 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09!')
     return
   }
   if (!quickAddressForm.province) {
@@ -1734,8 +1770,9 @@ const submitQuickAddAddress = async () => {
     notifyWarning('Thiếu thông tin', 'Vui lòng chọn Phường / Xã!')
     return
   }
-  if (!quickAddressForm.streetAddress?.trim()) {
-    notifyWarning('Thiếu thông tin', 'Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường...)!')
+  const cleanStreet = chuanHoaKhoangTrang(quickAddressForm.streetAddress)
+  if (!cleanStreet || cleanStreet.length < 2 || cleanStreet.length > 255) {
+    notifyWarning('Địa chỉ không hợp lệ', 'Địa chỉ cụ thể phải có từ 2 đến 255 ký tự!')
     return
   }
 
@@ -1878,8 +1915,9 @@ const removeSelectedCustomer = () => {
 const isSavingCustomer = ref(false)
 
 const saveQuickCustomer = async () => {
-  if (!newCustomerForm.tenKhachHang.trim()) {
-    notifyWarning('Thiếu thông tin', 'Vui lòng nhập tên khách hàng!')
+  const cleanName = chuanHoaKhoangTrang(newCustomerForm.tenKhachHang)
+  if (!cleanName || cleanName.length < 2 || cleanName.length > 150) {
+    notifyWarning('Tên khách hàng không hợp lệ', 'Vui lòng nhập tên khách hàng từ 2 đến 150 ký tự!')
     return
   }
   const phone = newCustomerForm.soDienThoai.trim()
@@ -1887,18 +1925,30 @@ const saveQuickCustomer = async () => {
     notifyWarning('Thiếu thông tin', 'Vui lòng nhập số điện thoại khách hàng!')
     return
   }
-  if (!/^0\d{9,10}$/.test(phone)) {
-    notifyWarning('Số điện thoại không hợp lệ', 'Số điện thoại phải gồm 10 hoặc 11 chữ số và bắt đầu bằng số 0!')
+  if (!/^0[35789]\d{8}$/.test(phone)) {
+    notifyWarning('Số điện thoại không hợp lệ', 'Số điện thoại phải gồm đúng 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09!')
+    return
+  }
+  const customEmail = (newCustomerForm.email || '').trim()
+  if (customEmail) {
+    const emailLoi = emailHopLe(customEmail)
+    if (emailLoi || customEmail.length > 150) {
+      notifyWarning('Email không hợp lệ', emailLoi || 'Email tối đa 150 ký tự!')
+      return
+    }
+  }
+  const rawAddress = chuanHoaKhoangTrang(newCustomerForm.diaChi)
+  if (rawAddress.length > 255) {
+    notifyWarning('Địa chỉ quá dài', 'Địa chỉ tối đa 255 ký tự!')
     return
   }
 
   isSavingCustomer.value = true
   try {
-    const rawAddress = newCustomerForm.diaChi?.trim() || ''
-    const fallbackEmail = newCustomerForm.email?.trim() || `khachle.${phone}@polyshoes.vn`
+    const fallbackEmail = customEmail || `khachle.${phone}@polyshoes.vn`
     const payload = {
-      tenKhachHang: newCustomerForm.tenKhachHang.trim(),
-      soDienThoai: phone.slice(0, 10),
+      tenKhachHang: cleanName,
+      soDienThoai: phone,
       email: fallbackEmail,
       gioiTinh: newCustomerForm.gioiTinh || 'Nam',
       ngaySinh: newCustomerForm.ngaySinh || undefined,
@@ -3322,7 +3372,7 @@ const isVoucherEligible = (v, order = currentOrder.value) => {
   const now = new Date()
   if (v.ngayBatDau && new Date(v.ngayBatDau) > now) return false
   if (v.ngayKetThuc && new Date(v.ngayKetThuc) < now) return false
-  if (v.soLuong && v.soLuongDaSuDung !== undefined && v.soLuongDaSuDung >= v.soLuong) return false
+  if (v.soLuong != null && v.soLuongDaSuDung !== undefined && v.soLuongDaSuDung >= v.soLuong) return false
 
   const minRequired = Number(v.hoaDonToiThieu || 0)
   const currentSub = order.cart ? order.cart.reduce((sum, item) => sum + (Number(item.price || 0) * Number(item.quantity || 0)), 0) : subTotal.value
@@ -3376,7 +3426,7 @@ const nextVoucherSuggestion = computed(() => {
     if (custId && hasCustomerUsedVoucher(v, custId)) return false
     if (v.ngayBatDau && new Date(v.ngayBatDau) > now) return false
     if (v.ngayKetThuc && new Date(v.ngayKetThuc) < now) return false
-    if (v.soLuong && v.soLuongDaSuDung !== undefined && v.soLuongDaSuDung >= v.soLuong) return false
+    if (v.soLuong != null && v.soLuongDaSuDung !== undefined && v.soLuongDaSuDung >= v.soLuong) return false
     const minRequired = Number(v.hoaDonToiThieu || 0)
     return minRequired > subTotal.value
   })
@@ -3510,7 +3560,7 @@ const getVoucherIneligibilityReason = (v) => {
   if (v.ngayKetThuc && new Date(v.ngayKetThuc) < now) {
     return `Mã giảm giá đã hết hạn vào ngày ${formatDateVn(v.ngayKetThuc)}.`
   }
-  if (v.soLuong && v.soLuongDaSuDung !== undefined && v.soLuongDaSuDung >= v.soLuong) {
+  if (v.soLuong != null && v.soLuongDaSuDung !== undefined && v.soLuongDaSuDung >= v.soLuong) {
     return 'Đã hết lượt sử dụng.'
   }
   const custId = currentOrder.value?.customer?.id ? Number(currentOrder.value.customer.id) : null
@@ -3771,7 +3821,7 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
           voucherInvalidReason = `Phiếu giảm giá "${vCode}" đã hết hạn sử dụng (${formatDateVn(freshV.ngayKetThuc)})`
         } else if (freshV.ngayBatDau && new Date(freshV.ngayBatDau) > now) {
           voucherInvalidReason = `Phiếu giảm giá "${vCode}" chưa đến thời gian hiệu lực (${formatDateVn(freshV.ngayBatDau)})`
-        } else if (freshV.soLuong && freshV.soLuongDaSuDung !== undefined && Number(freshV.soLuongDaSuDung) >= Number(freshV.soLuong)) {
+        } else if (freshV.soLuong != null && freshV.soLuongDaSuDung !== undefined && Number(freshV.soLuongDaSuDung) >= Number(freshV.soLuong)) {
           voucherInvalidReason = `Phiếu giảm giá "${vCode}" đã hết lượt sử dụng (${freshV.soLuongDaSuDung}/${freshV.soLuong})`
         } else if (newOrderSubTotal < Number(freshV.hoaDonToiThieu || 0)) {
           voucherInvalidReason = `Phiếu giảm giá "${vCode}" yêu cầu đơn tối thiểu ${formatVnd(freshV.hoaDonToiThieu)} (hiện tại ${formatVnd(newOrderSubTotal)})`
@@ -3973,37 +4023,59 @@ const handleCheckout = async (options = {}) => {
     if (!okAfterChange) return
   }
 
+  const orderNote = (currentOrder.value.note || '').trim()
+  if (orderNote.length > 1000) {
+    notifyWarning('Ghi chú quá dài', 'Ghi chú đơn hàng tối đa 1000 ký tự!')
+    return
+  }
+
   if (currentOrder.value.paymentMethod === 'TIEN_MAT') {
-    if (Number(currentOrder.value.cashGiven || 0) < finalTotal.value) {
-      currentOrder.value.cashGiven = finalTotal.value
-      currentOrder.value.customCashGiven = false
+    const rawCash = Number(currentOrder.value.cashGiven || 0)
+    if (!Number.isFinite(rawCash) || rawCash < 0) {
+      notifyWarning('Số tiền không hợp lệ', 'Tiền khách đưa không được là số âm!')
+      return
+    }
+    if (finalTotal.value > 0 && rawCash < finalTotal.value) {
+      notifyWarning('Chưa đủ tiền thanh toán', `Tiền khách đưa (${formatVnd(rawCash)}) đang nhỏ hơn tổng thanh toán (${formatVnd(finalTotal.value)})!`)
+      return
     }
   }
 
   if (currentOrder.value.paymentMethod === 'KET_HOP') {
     const rawCash = Number(currentOrder.value.cashGiven || 0)
     const rawTransfer = Number(currentOrder.value.transferGiven || 0)
-    if (rawCash < 0 || rawTransfer < 0) {
+    if (!Number.isFinite(rawCash) || !Number.isFinite(rawTransfer) || rawCash < 0 || rawTransfer < 0) {
       notifyWarning('Số tiền không hợp lệ', 'Số tiền thanh toán không được là số âm!')
       return
     }
-    if (rawCash + rawTransfer < finalTotal.value) {
-      currentOrder.value.transferGiven = Math.max(0, finalTotal.value - rawCash)
+    if (finalTotal.value > 0 && rawCash + rawTransfer < finalTotal.value) {
+      notifyWarning('Chưa đủ tiền thanh toán', `Tổng tiền khách trả (${formatVnd(rawCash + rawTransfer)}) đang nhỏ hơn tổng thanh toán (${formatVnd(finalTotal.value)})!`)
+      return
     }
   }
 
   if (currentOrder.value.isDelivery) {
     const d = currentOrder.value.deliveryInfo
-    if (!d.recipientName?.trim()) {
-      notifyWarning('Thiếu thông tin giao hàng', 'Vui lòng nhập họ và tên người nhận hàng!')
+    const recName = chuanHoaKhoangTrang(d.recipientName)
+    if (!recName || recName.length < 2 || recName.length > 150) {
+      notifyWarning('Tên người nhận không hợp lệ', 'Vui lòng nhập họ và tên người nhận từ 2 đến 150 ký tự!')
       return
     }
-    if (!d.recipientPhone?.trim()) {
-      notifyWarning('Thiếu thông tin giao hàng', 'Vui lòng nhập số điện thoại người nhận hàng!')
+    const recPhone = (d.recipientPhone || '').trim()
+    if (!/^0[35789]\d{8}$/.test(recPhone)) {
+      notifyWarning('SĐT giao hàng không hợp lệ', 'Số điện thoại người nhận phải gồm đúng 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09!')
       return
     }
-    if (!d.province || !d.ward || !d.recipientAddress?.trim()) {
-      notifyWarning('Thiếu địa chỉ giao hàng', 'Vui lòng chọn Tỉnh/Thành phố, Phường/Xã và nhập địa chỉ cụ thể!')
+    const recEmail = (d.recipientEmail || '').trim()
+    if (recEmail) {
+      const recEmailErr = emailHopLe(recEmail)
+      if (recEmailErr || recEmail.length > 150) {
+        notifyWarning('Email giao hàng không hợp lệ', recEmailErr || 'Email người nhận tối đa 150 ký tự!')
+        return
+      }
+    }
+    if (!d.province || !d.ward || !d.recipientAddress?.trim() || d.recipientAddress.trim().length > 500) {
+      notifyWarning('Thiếu địa chỉ giao hàng', 'Vui lòng chọn Tỉnh/Thành phố, Phường/Xã và nhập địa chỉ cụ thể hợp lệ (tối đa 500 ký tự)!')
       return
     }
     if (d.feeLoading) {
@@ -6971,14 +7043,14 @@ onUnmounted(() => {
                   <span class="text-danger">Lý do giải trình chênh lệch tiền mặt</span>
                   <span class="pos-shift-required">*</span>
                 </label>
-                <input v-model="ketCaForm.lyDoLech" type="text" class="pos-shift-input is-warning-border"
+                <input v-model="ketCaForm.lyDoLech" type="text" maxlength="255" class="pos-shift-input is-warning-border"
                   placeholder="Nhập chi tiết lý do thừa / thiếu tiền (VD: Khách không lấy 10k tiền lẻ, nhầm lẫn tiền thối...)"
                   required />
               </div>
 
               <div class="pos-shift-field-group mt-3">
                 <label class="pos-shift-label">Ghi chú bàn giao ca (Tùy chọn):</label>
-                <textarea v-model="ketCaForm.ghiChu" class="pos-shift-textarea" rows="2"
+                <textarea v-model="ketCaForm.ghiChu" maxlength="255" class="pos-shift-textarea" rows="2"
                   placeholder="Ghi chú thêm thông tin bàn giao cho thu ngân ca sau..."></textarea>
               </div>
             </div>

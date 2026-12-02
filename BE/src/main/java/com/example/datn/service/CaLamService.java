@@ -25,6 +25,8 @@ public class CaLamService {
     private final CaLamRepository caLamRepository;
 
     private static final Pattern NON_ALNUM = Pattern.compile("[^a-z0-9]+");
+    private static final Pattern TEN_CA_HOP_LE = Pattern.compile("^[\\p{L}\\p{N}\\s\\-_()]+$");
+    private static final Pattern CO_CHU_HOAC_SO = Pattern.compile(".*[\\p{L}\\p{N}].*");
 
     @Transactional(readOnly = true)
     public List<CaLamDTO> list() {
@@ -36,16 +38,16 @@ public class CaLamService {
 
     @Transactional
     public CaLamDTO create(CaLamRequest req) {
-        validate(req, null);
-        if (caLamRepository.existsByTenCaIgnoreCase(req.ten())) {
+        String tenChuan = chuanHoaVaKiemTra(req, null);
+        if (caLamRepository.existsByTenCaIgnoreCase(tenChuan)) {
             throw new DuplicateRecordException("Tên ca làm đã tồn tại, vui lòng chọn tên khác");
         }
         CaLam ca = new CaLam();
-        ca.setTenCa(req.ten());
+        ca.setTenCa(tenChuan);
         ca.setBatDau(req.batDau());
         ca.setKetThuc(req.ketThuc());
         ca.setDangBat(true);
-        ca.setMaCa(sinhMa(req.ten()));
+        ca.setMaCa(sinhMa(tenChuan));
         ca.setNgayTao(LocalDateTime.now());
         CaLam saved = caLamRepository.save(ca);
         return toDTO(saved);
@@ -55,11 +57,11 @@ public class CaLamService {
     public CaLamDTO update(Long id, CaLamRequest req) {
         CaLam ca = caLamRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ca làm"));
-        validate(req, id);
-        if (caLamRepository.existsByTenCaIgnoreCaseAndIdNot(req.ten(), id)) {
+        String tenChuan = chuanHoaVaKiemTra(req, id);
+        if (caLamRepository.existsByTenCaIgnoreCaseAndIdNot(tenChuan, id)) {
             throw new DuplicateRecordException("Tên ca làm đã tồn tại, vui lòng chọn tên khác");
         }
-        ca.setTenCa(req.ten());
+        ca.setTenCa(tenChuan);
         ca.setBatDau(req.batDau());
         ca.setKetThuc(req.ketThuc());
         ca.setNgayCapNhat(LocalDateTime.now());
@@ -71,7 +73,11 @@ public class CaLamService {
     public CaLamDTO toggle(Long id) {
         CaLam ca = caLamRepository.findById(id)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy ca làm"));
-        ca.setDangBat(!ca.getDangBat());
+        boolean trangThaiMoi = !Boolean.TRUE.equals(ca.getDangBat());
+        if (trangThaiMoi) {
+            kiemTraTrungKhungGioDangBat(ca.getBatDau(), ca.getKetThuc(), id);
+        }
+        ca.setDangBat(trangThaiMoi);
         ca.setNgayCapNhat(LocalDateTime.now());
         CaLam saved = caLamRepository.save(ca);
         return toDTO(saved);
@@ -89,9 +95,19 @@ public class CaLamService {
         caLamRepository.deleteById(id);
     }
 
-    private void validate(CaLamRequest req, Long idHienTai) {
-        if (req.ten() == null || req.ten().isBlank()) {
+    private String chuanHoaVaKiemTra(CaLamRequest req, Long idHienTai) {
+        if (req == null) {
+            throw new IllegalArgumentException("Dữ liệu ca làm không được để trống");
+        }
+        String tenChuan = req.ten() == null ? "" : req.ten().trim().replaceAll("\\s+", " ");
+        if (tenChuan.isEmpty()) {
             throw new IllegalArgumentException("Tên ca làm không được để trống");
+        }
+        if (tenChuan.length() < 3 || tenChuan.length() > 70) {
+            throw new IllegalArgumentException("Tên ca làm phải từ 3 đến 70 ký tự");
+        }
+        if (!TEN_CA_HOP_LE.matcher(tenChuan).matches() || !CO_CHU_HOAC_SO.matcher(tenChuan).matches()) {
+            throw new IllegalArgumentException("Tên ca làm chỉ được chứa chữ cái, chữ số, khoảng trắng và (- _ ())");
         }
         if (req.batDau() == null || req.ketThuc() == null) {
             throw new IllegalArgumentException("Thời gian bắt đầu và kết thúc không được để trống");
@@ -99,10 +115,21 @@ public class CaLamService {
         if (req.batDau().equals(req.ketThuc())) {
             throw new IllegalArgumentException("Thời gian bắt đầu và kết thúc không được trùng nhau");
         }
+        int bdPhut = req.batDau().getHour() * 60 + req.batDau().getMinute();
+        int ktPhut = req.ketThuc().getHour() * 60 + req.ketThuc().getMinute();
+        int thoiLuongPhut = (ktPhut - bdPhut + 1440) % 1440;
+        if (thoiLuongPhut < 30 || thoiLuongPhut > 720) {
+            throw new IllegalArgumentException("Thời lượng ca làm phải từ 30 phút đến 12 giờ");
+        }
+        kiemTraTrungKhungGioDangBat(req.batDau(), req.ketThuc(), idHienTai);
+        return tenChuan;
+    }
+
+    private void kiemTraTrungKhungGioDangBat(LocalTime batDau, LocalTime ketThuc, Long idHienTai) {
         List<CaLam> trungKhung = caLamRepository.findAll().stream()
             .filter(c -> !c.getId().equals(idHienTai))
             .filter(c -> Boolean.TRUE.equals(c.getDangBat()))
-            .filter(c -> kiemTraTrungKhungGio(c.getBatDau(), c.getKetThuc(), req.batDau(), req.ketThuc()))
+            .filter(c -> kiemTraTrungKhungGio(c.getBatDau(), c.getKetThuc(), batDau, ketThuc))
             .toList();
         if (!trungKhung.isEmpty()) {
             CaLam trung = trungKhung.get(0);

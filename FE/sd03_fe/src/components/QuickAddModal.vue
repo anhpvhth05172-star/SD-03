@@ -76,13 +76,22 @@ const handleClose = () => {
 
 const handleSave = () => {
   modalError.value = ''
-  const trimmed = itemName.value.trim()
+  const trimmed = itemName.value.trim().replace(/\s+/g, ' ')
   if (!trimmed) {
     modalError.value = `Vui lòng nhập ${labelName.value.toLowerCase()}!`
     return
   }
-  if (trimmed.length > 150 || itemDescription.value.trim().length > 500) {
-    modalError.value = 'Tên tối đa 150 ký tự, mô tả tối đa 500 ký tự.'
+  const maxLen = props.type === 'brand' ? 150 : props.type === 'size' ? 50 : 100
+  if (trimmed.length > maxLen) {
+    modalError.value = `${labelName.value} tối đa ${maxLen} ký tự.`
+    return
+  }
+  if (/[<>\u0000-\u001F\u007F]/.test(trimmed) || !/[\p{L}\p{N}]/u.test(trimmed)) {
+    modalError.value = `${labelName.value} không hợp lệ (không được chỉ chứa ký tự đặc biệt)!`
+    return
+  }
+  if (itemDescription.value.trim().length > 500) {
+    modalError.value = 'Mô tả tối đa 500 ký tự.'
     return
   }
   if (props.type === 'color' && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(itemCode.value.trim())) {

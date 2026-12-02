@@ -227,13 +227,41 @@ export async function dongBoGioHangSauDangNhap() {
 export async function addToCart(p, variantId, size, qty = 1, color = "") {
   const user = getUser();
   const effectivePrice = Number(p.giaBan ?? p.giaBanMin ?? p.price ?? 0);
+  const parsedQty = /^\d+$/.test(String(qty ?? "").trim())
+    ? parseInt(String(qty).trim(), 10)
+    : NaN;
+  if (!Number.isFinite(parsedQty) || parsedQty < 1) {
+    throw new Error("Số lượng phải là số nguyên lớn hơn 0.");
+  }
+
   if (!user || !user.idKhachHang) {
+    const rawAvailable = p.stock ?? p.tonKho;
+    const available = rawAvailable != null ? Number(rawAvailable) : 999;
+    if (!Number.isFinite(available) || available <= 0) {
+      throw new Error("Sản phẩm này đã hết hàng.");
+    }
+    const maxTotal = Math.min(available, 100);
+    const otherLinesQty = cart.items
+      .filter(
+        (item) =>
+          Number(item.idSanPhamChiTiet ?? item.variantId) === Number(variantId) &&
+          Number(item.price) !== effectivePrice,
+      )
+      .reduce((sum, item) => sum + Number(item.qty || 0), 0);
+    const maxForThisLine = Math.max(0, maxTotal - otherLinesQty);
+    if (maxForThisLine <= 0) {
+      throw new Error(
+        available <= 100
+          ? `Chỉ còn ${available} sản phẩm trong kho.`
+          : "Tổng số lượng mỗi sản phẩm trong giỏ tối đa 100.",
+      );
+    }
+
     const existing = cart.items.find(
       (item) => Number(item.idSanPhamChiTiet ?? item.variantId) === Number(variantId) && Number(item.price) === effectivePrice
     );
-    const available = Number(p.stock ?? p.tonKho ?? 999);
     if (existing) {
-      existing.qty = Math.min(Number(existing.qty || 0) + Number(qty || 1), available);
+      existing.qty = Math.max(1, Math.min(Number(existing.qty || 0) + parsedQty, maxForThisLine));
     } else {
       cart.items.push({
         id: p.id,
@@ -246,7 +274,7 @@ export async function addToCart(p, variantId, size, qty = 1, color = "") {
         price: effectivePrice,
         donGia: effectivePrice,
         img: p.img || null,
-        qty: Math.min(Number(qty || 1), available),
+        qty: Math.max(1, Math.min(parsedQty, maxForThisLine)),
         stock: available,
         conHang: available > 0,
       });
@@ -264,7 +292,7 @@ export async function addToCart(p, variantId, size, qty = 1, color = "") {
     const res = await themVaoGioHangApi({
       idKhachHang: user.idKhachHang,
       idSanPhamChiTiet: variantId,
-      soLuong: qty,
+      soLuong: parsedQty,
     });
     // Đồng bộ lại giỏ hàng sau khi thêm
     await fetchCart();
@@ -274,13 +302,39 @@ export async function addToCart(p, variantId, size, qty = 1, color = "") {
       message: res?.message || "Đã thêm sản phẩm vào giỏ hàng",
     };
   } catch (err) {
-    // Fallback lưu giỏ hàng local nếu phiên đăng nhập hết hạn hoặc lỗi kết nối
+    const status = err?.status ?? err?.response?.status;
+    if (status >= 400 && status < 500) {
+      const msg = err.message || "Không thể thêm sản phẩm vào giỏ hàng";
+      cart.error = msg;
+      throw new Error(msg, { cause: err });
+    }
+    // Fallback lưu giỏ hàng local chỉ khi mất kết nối mạng / lỗi máy chủ ngoài 4xx
+    const rawAvailable = p.stock ?? p.tonKho;
+    const available = rawAvailable != null ? Number(rawAvailable) : 999;
+    if (!Number.isFinite(available) || available <= 0) {
+      throw new Error("Sản phẩm này đã hết hàng.");
+    }
+    const maxTotal = Math.min(available, 100);
+    const otherLinesQty = cart.items
+      .filter(
+        (item) =>
+          Number(item.idSanPhamChiTiet ?? item.variantId) === Number(variantId) &&
+          Number(item.price) !== effectivePrice,
+      )
+      .reduce((sum, item) => sum + Number(item.qty || 0), 0);
+    const maxForThisLine = Math.max(0, maxTotal - otherLinesQty);
+    if (maxForThisLine <= 0) {
+      throw new Error(
+        available <= 100
+          ? `Chỉ còn ${available} sản phẩm trong kho.`
+          : "Tổng số lượng mỗi sản phẩm trong giỏ tối đa 100.",
+      );
+    }
     const existing = cart.items.find(
       (item) => Number(item.idSanPhamChiTiet ?? item.variantId) === Number(variantId) && Number(item.price) === effectivePrice
     );
-    const available = Number(p.stock ?? p.tonKho ?? 999);
     if (existing) {
-      existing.qty = Math.min(Number(existing.qty || 0) + Number(qty || 1), available);
+      existing.qty = Math.max(1, Math.min(Number(existing.qty || 0) + parsedQty, maxForThisLine));
     } else {
       cart.items.push({
         id: p.id,
@@ -293,7 +347,7 @@ export async function addToCart(p, variantId, size, qty = 1, color = "") {
         price: effectivePrice,
         donGia: effectivePrice,
         img: p.img || null,
-        qty: Math.min(Number(qty || 1), available),
+        qty: Math.max(1, Math.min(parsedQty, maxForThisLine)),
         stock: available,
         conHang: available > 0,
       });
@@ -311,11 +365,30 @@ export async function addToCart(p, variantId, size, qty = 1, color = "") {
 // Cập nhật số lượng item trong giỏ
 export async function updateCartItemQty(idGioHangChiTiet, qty) {
   const user = getUser();
+  const parsed = /^\d+$/.test(String(qty ?? "").trim())
+    ? parseInt(String(qty).trim(), 10)
+    : NaN;
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    throw new Error("Số lượng phải là số nguyên lớn hơn 0.");
+  }
+
   if (!user || !user.idKhachHang) {
     const item = cart.items.find(
       (i) => i.idGioHangChiTiet === idGioHangChiTiet,
     );
-    if (item) item.qty = qty;
+    if (!item) return;
+    const available = item.stock != null ? Number(item.stock) : 999;
+    if (!Number.isFinite(available) || available <= 0) {
+      throw new Error("Sản phẩm này đã hết hàng.");
+    }
+    const vId = Number(item.idSanPhamChiTiet ?? item.variantId);
+    const otherQty = Number.isFinite(vId)
+      ? cart.items
+          .filter((i) => i !== item && Number(i.idSanPhamChiTiet ?? i.variantId) === vId)
+          .reduce((sum, i) => sum + Number(i.qty || 0), 0)
+      : 0;
+    const cap = Math.max(1, Math.min(available, 100) - otherQty);
+    item.qty = Math.max(1, Math.min(parsed, cap));
     return;
   }
 
@@ -324,7 +397,7 @@ export async function updateCartItemQty(idGioHangChiTiet, qty) {
   try {
     await capNhatSoLuongApi(idGioHangChiTiet, {
       idKhachHang: user.idKhachHang,
-      soLuong: qty,
+      soLuong: parsed,
     });
     await fetchCart();
   } catch (err) {

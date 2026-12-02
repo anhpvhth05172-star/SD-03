@@ -39,19 +39,21 @@ public class KieuDangServiceImpl implements KieuDangService {
     @Override
     @Transactional
     public AttributeResponse create(AttributeRequest request) {
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Kiểu dáng");
         if (kieuDangRepository.existsByTenKieuDangIgnoreCase(name)) {
             throw new DuplicateRecordException("Tên Kiểu dáng '" + name + "' đã tồn tại trong hệ thống!");
         }
 
-        String ma = request.getMa();
-        if (ma == null || ma.trim().isEmpty()) {
-            ma = String.format("KD%03d", kieuDangRepository.count() + 1);
-        } else {
-            ma = ma.trim().toUpperCase();
-        }
+        String ma = ThuocTinhValidator.resolveCode(
+                request.getMa(),
+                "KD",
+                kieuDangRepository.count() + 1,
+                kieuDangRepository::existsByMaKieuDangIgnoreCase,
+                "Kiểu dáng"
+        );
+        String moTa = ThuocTinhValidator.normalizeDescription(request.getMoTa());
 
-        KieuDang entity = new KieuDang(null, ma, name, request.getMoTa() != null ? request.getMoTa().trim() : "", request.getTrangThai() != null ? request.getTrangThai() : true);
+        KieuDang entity = new KieuDang(null, ma, name, moTa, request.getTrangThai() != null ? request.getTrangThai() : true);
         KieuDang saved = kieuDangRepository.save(entity);
         return toResponse(saved);
     }
@@ -60,15 +62,25 @@ public class KieuDangServiceImpl implements KieuDangService {
     @Transactional
     public AttributeResponse update(Long id, AttributeRequest request) {
         KieuDang entity = findById(id);
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Kiểu dáng");
 
         if (kieuDangRepository.existsByTenKieuDangIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateRecordException("Tên Kiểu dáng '" + name + "' đã tồn tại ở bản ghi khác!");
         }
+        if (request.getMa() != null && !request.getMa().trim().isEmpty()) {
+            String maMoi = request.getMa().trim().toUpperCase();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã Kiểu dáng không được vượt quá 50 ký tự!");
+            }
+            if (kieuDangRepository.existsByMaKieuDangIgnoreCaseAndIdNot(maMoi, id)) {
+                throw new DuplicateRecordException("Mã Kiểu dáng '" + maMoi + "' đã tồn tại ở bản ghi khác!");
+            }
+            entity.setMaKieuDang(maMoi);
+        }
 
         entity.setTenKieuDang(name);
         if (request.getMoTa() != null) {
-            entity.setMoTa(request.getMoTa().trim());
+            entity.setMoTa(ThuocTinhValidator.normalizeDescription(request.getMoTa()));
         }
         if (request.getTrangThai() != null) {
             entity.setTrangThai(request.getTrangThai());

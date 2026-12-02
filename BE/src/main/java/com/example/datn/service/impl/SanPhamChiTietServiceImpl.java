@@ -460,9 +460,14 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
         }
 
         if (req.getMaChiTietSanPham() != null && !req.getMaChiTietSanPham().trim().isEmpty()) {
-
-            spct.setMaChiTietSanPham(req.getMaChiTietSanPham().trim());
-
+            String maMoi = req.getMaChiTietSanPham().trim();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã biến thể không được vượt quá 50 ký tự");
+            }
+            if (sanPhamChiTietRepository.existsByMaChiTietSanPhamAndIdNot(maMoi, id)) {
+                throw new IllegalArgumentException("Mã biến thể '" + maMoi + "' đã tồn tại trong hệ thống");
+            }
+            spct.setMaChiTietSanPham(maMoi);
         }
 
 

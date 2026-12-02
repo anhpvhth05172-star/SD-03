@@ -10,7 +10,9 @@ import { hopLeMa, maDeXuat } from '@/utils/maNhanVien'
 import { layNguoiDung } from '@/utils/session'
 import { notifySuccess, notifyWarning, notifyError, notifyConfirm } from '@/utils/notify'
 import {
-  duTuoiToiThieu,
+  chuanHoaKhoangTrang,
+  doDaiTrongKhoang,
+  duTuoiTrongKhoang,
   emailHopLe,
   isBlank,
   kiemTra,
@@ -20,7 +22,9 @@ import {
 } from '@/utils/validate'
 
 const TUOI_TOI_THIEU = 16
+const TUOI_TOI_DA = 85
 const THONG_BAO_TUOI = 'Khách hàng phải đủ 16 tuổi.'
+const THONG_BAO_TUOI_TOI_DA = 'Khách hàng không được quá 85 tuổi.'
 
 const route = useRoute()
 const router = useRouter()
@@ -91,7 +95,7 @@ const maPreview = computed(() => (form.value.tenKhachHang.trim() ? maDeXuat(form
 const loiNgaySinh = computed(() =>
   kiemTra([
     khongDuocTuongLai(form.value.ngaySinh, 'Ngày sinh'),
-    duTuoiToiThieu(form.value.ngaySinh, TUOI_TOI_THIEU, THONG_BAO_TUOI),
+    duTuoiTrongKhoang(form.value.ngaySinh, TUOI_TOI_THIEU, TUOI_TOI_DA, THONG_BAO_TUOI, THONG_BAO_TUOI_TOI_DA),
   ]),
 )
 
@@ -122,7 +126,7 @@ const hienLoi = (ten, loi) => (daNopForm.value || chamTruong.value[ten] ? loi : 
 const loiTen = computed(() =>
   kiemTra([
     isBlank(form.value.tenKhachHang) ? 'Vui lòng nhập họ và tên' : '',
-    toiDa(form.value.tenKhachHang, 150, 'Họ và tên'),
+    doDaiTrongKhoang(form.value.tenKhachHang, 2, 150, 'Họ và tên'),
   ]),
 )
 
@@ -163,7 +167,7 @@ const validate = () =>
 
 const buildPayload = () => ({
   maKhachHang: form.value.maKhachHang.trim() || null,
-  tenKhachHang: form.value.tenKhachHang.trim(),
+  tenKhachHang: chuanHoaKhoangTrang(form.value.tenKhachHang),
   matKhau: form.value.matKhau ? form.value.matKhau : null,
   email: form.value.email.trim(),
   soDienThoai: form.value.soDienThoai.trim() || null,
@@ -543,7 +547,7 @@ onMounted(async () => {
 
             <div class="field">
               <label class="field-label">Họ và tên <b class="req">*</b></label>
-              <input v-model="form.tenKhachHang" type="text" maxlength="200" placeholder="Nguyễn Thị Bình"
+              <input v-model="form.tenKhachHang" type="text" maxlength="150" placeholder="Nguyễn Thị Bình"
                 @blur="cham('tenKhachHang'); chonMaTuDong()" />
               <p v-if="hienLoi('tenKhachHang', loiTen)" class="field-hint is-error">{{ loiTen }}</p>
             </div>

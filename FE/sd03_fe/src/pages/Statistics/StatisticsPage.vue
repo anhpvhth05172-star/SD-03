@@ -4,7 +4,8 @@ import { useRouter } from 'vue-router'
 import http, { API_BASE } from '@/api/http'
 import { formatVnd } from '@/utils/format'
 import { exportExcel } from '@/utils/export'
-import { notifySuccess, notifyError } from '@/utils/notify'
+import { notifySuccess, notifyWarning, notifyError } from '@/utils/notify'
+import { emailHopLe } from '@/utils/validate'
 import {
   fetchTongQuan,
   fetchTrangThaiDon,
@@ -396,6 +397,10 @@ const sanPhamBangTrang = computed(() => {
 /* ---------------------------------- Nạp dữ liệu đồng bộ ---------------------------------- */
 const napDuLieu = async () => {
   if (!tuNgay.value || !denNgay.value) return
+  if (tuNgay.value > denNgay.value) {
+    notifyWarning('Từ ngày không được lớn hơn đến ngày')
+    return
+  }
   dangTai.value = true
   try {
     const th = thuongHieuChon.value || null
@@ -568,7 +573,10 @@ const ssDu4Ngay = computed(() =>
 const ssCoTheTai = computed(() => ssCheDo.value !== '2ky' || ssDu4Ngay.value)
 
 const taiSoSanh = async () => {
-  if (!ssCoTheTai.value) return
+  if (!ssCoTheTai.value) {
+    ssData.value = null
+    return
+  }
   ssDangTai.value = true
   ssErr.value = ''
   try {
@@ -718,8 +726,13 @@ const moGuiMail = () => {
 const guiBaoCao = async () => {
   emailErr.value = ''
   const email = (emailNhan.value || '').trim()
-  if (!email.includes('@')) {
-    emailErr.value = 'Email người nhận không hợp lệ'
+  const emailLoi = emailHopLe(email)
+  if (emailLoi) {
+    emailErr.value = emailLoi
+    return
+  }
+  if (email.length > 150) {
+    emailErr.value = 'Email người nhận tối đa 150 ký tự'
     return
   }
   emailDangGui.value = true
@@ -758,7 +771,7 @@ onMounted(async () => {
     }
   } catch {
     if (!thuongHieus.value.length) {
-      thuongHieus.value = ['Local Brand', 'FF Shirt', 'Nike', 'Adidas']
+      thuongHieus.value = ['Local Brand', 'PolyShoes', 'Nike', 'Adidas']
     }
   }
 })
@@ -834,14 +847,14 @@ onMounted(async () => {
         <div class="filter-input-col">
           <label class="filter-label">TỪ NGÀY</label>
           <div class="input-with-icon">
-            <input type="date" v-model="tuNgay" class="form-control" />
+            <input type="date" v-model="tuNgay" :max="denNgay || undefined" class="form-control" />
           </div>
         </div>
 
         <div class="filter-input-col">
           <label class="filter-label">ĐẾN NGÀY</label>
           <div class="input-with-icon">
-            <input type="date" v-model="denNgay" class="form-control" />
+            <input type="date" v-model="denNgay" :min="tuNgay || undefined" class="form-control" />
           </div>
         </div>
 

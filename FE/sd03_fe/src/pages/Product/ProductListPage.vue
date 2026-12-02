@@ -6,6 +6,7 @@ import PaginationBar from '@/components/PaginationBar.vue'
 import { notifySuccess, notifyWarning, notifyError, notifyDeleteConfirm, notifyConfirm } from '@/utils/notify'
 import { formatNumber, formatVnd } from '@/utils/format'
 import { exportExcel } from '@/utils/export'
+import { checkImageMagicBytes } from '@/utils/imageCompressor'
 import http, { API_ORIGIN } from '@/api/http'
 
 const router = useRouter()
@@ -171,13 +172,18 @@ const triggerProductImageUpload = (targetForm) => {
   input.style.display = 'none'
   document.body.appendChild(input)
   activeProductFileInput = input
-  input.onchange = (e) => {
+  input.onchange = async (e) => {
     const file = e.target.files?.[0]
     if (input.parentNode) input.parentNode.removeChild(input)
     activeProductFileInput = null
     if (!file) return
     if (file.size > 5 * 1024 * 1024) {
       showToastNotice('Ảnh quá lớn', `Ảnh "${file.name}" vượt quá dung lượng tối đa 5MB!`, 'warning')
+      return
+    }
+    const isValidRealImage = await checkImageMagicBytes(file)
+    if (!isValidRealImage) {
+      showToastNotice('Ảnh không hợp lệ', 'Định dạng file ảnh không đúng thực tế (JPG, PNG, WEBP)', 'warning')
       return
     }
     const reader = new FileReader()
@@ -541,8 +547,20 @@ const validateEditForm = () => {
   let valid = true
   Object.keys(editErrors).forEach(k => (editErrors[k] = ''))
 
-  if (!editForm.tenSanPham || !editForm.tenSanPham.trim()) {
+  const cleanName = (editForm.tenSanPham || '').trim().replace(/\s+/g, ' ')
+  if (!cleanName) {
     editErrors.tenSanPham = 'Tên sản phẩm không được để trống'
+    valid = false
+  } else if (cleanName.length > 200) {
+    editErrors.tenSanPham = 'Tên sản phẩm tối đa 200 ký tự'
+    valid = false
+  }
+  if (editForm.doiTuong && String(editForm.doiTuong).trim().length > 100) {
+    showToastNotice('Dữ liệu quá dài', 'Đối tượng sử dụng tối đa 100 ký tự', 'warning')
+    valid = false
+  }
+  if (editForm.tinhNang && String(editForm.tinhNang).trim().length > 1000) {
+    showToastNotice('Dữ liệu quá dài', 'Tính năng nổi bật tối đa 1000 ký tự', 'warning')
     valid = false
   }
   if (!editForm.idThuongHieu) {
@@ -581,7 +599,7 @@ const submitQuickEdit = async () => {
 
   isUpdating.value = true
   const payload = {
-    tenSanPham: editForm.tenSanPham.trim(),
+    tenSanPham: editForm.tenSanPham.trim().replace(/\s+/g, ' '),
     idThuongHieu: Number(editForm.idThuongHieu),
     idLoaiGiay: Number(editForm.idLoaiGiay),
     idChatLieu: Number(editForm.idChatLieu),
@@ -607,7 +625,8 @@ const submitQuickEdit = async () => {
       fetchProducts()
     } else {
       const errData = await res.json().catch(() => ({}))
-      showToastNotice('Lỗi cập nhật', errData.message || 'Không thể lưu thay đổi', 'danger')
+      const fieldErrs = errData?.errors && typeof errData.errors === 'object' ? Object.values(errData.errors).filter(Boolean).join('; ') : ''
+      showToastNotice('Lỗi cập nhật', fieldErrs || errData.message || 'Không thể lưu thay đổi', 'danger')
     }
   } catch (err) {
     showToastNotice('Lỗi kết nối', 'Không thể kết nối máy chủ', 'danger')

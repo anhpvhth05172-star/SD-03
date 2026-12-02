@@ -7,11 +7,22 @@ export const khoaNgay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${p
 
 export const docNgay = (s) => {
   if (!s) return null
-  let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim())
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s.trim())
-  if (m) return new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]))
-  return null
+  let y, m, day
+  let match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s.trim())
+  if (match) {
+    y = Number(match[1])
+    m = Number(match[2])
+    day = Number(match[3])
+  } else {
+    match = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(s.trim())
+    if (!match) return null
+    day = Number(match[1])
+    m = Number(match[2])
+    y = Number(match[3])
+  }
+  const d = new Date(y, m - 1, day)
+  if (d.getFullYear() !== y || d.getMonth() !== m - 1 || d.getDate() !== day) return null
+  return d
 }
 
 export const hienThiNgay = (khoa) => {
@@ -32,7 +43,7 @@ export const slugMaCa = (ten) =>
 
 export const xuatMauLichLamViec = async () => {
   const d = new Date()
-  const ngay = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}${d.getFullYear()}`
+  const ngay = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`
   await exportExcel(
     'mau-lich-lam-viec.xlsx',
     ['Mã nhân viên', 'Mã ca (hoặc tên ca)', 'Ngày làm (dd/MM/yyyy)'],

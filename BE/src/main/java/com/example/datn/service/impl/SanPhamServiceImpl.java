@@ -170,10 +170,11 @@ public class SanPhamServiceImpl implements SanPhamService {
     @Override
     @Transactional
     public SanPhamResponse create(SanPhamRequest request) {
-        String name = request.getTenSanPham() != null ? request.getTenSanPham().trim() : "";
-        if (name.isEmpty()) {
-            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin sản phẩm không được để trống");
         }
+        String name = chuanHoaTenSanPham(request.getTenSanPham());
+        validateThongTinBoSungSanPham(request.getDoiTuong(), request.getTinhNang());
         if (sanPhamRepository.existsByTenSanPhamIgnoreCase(name)) {
             throw new IllegalArgumentException("Tên sản phẩm đã tồn tại trong hệ thống");
         }
@@ -197,8 +198,8 @@ public class SanPhamServiceImpl implements SanPhamService {
         sanPham.setChatLieu(chatLieu);
         sanPham.setKieuDang(kieuDang);
         sanPham.setLoaiGiay(loaiGiay);
-        sanPham.setDoiTuong(request.getDoiTuong());
-        sanPham.setTinhNang(request.getTinhNang());
+        sanPham.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+        sanPham.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
         sanPham.setMoTa(request.getMoTa());
         sanPham.setTrangThai(request.getTrangThai() != null ? request.getTrangThai() : true);
         sanPham.setNgayTao(LocalDateTime.now());
@@ -215,13 +216,14 @@ public class SanPhamServiceImpl implements SanPhamService {
     @Override
     @Transactional
     public SanPhamResponse update(Long id, SanPhamRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin sản phẩm không được để trống");
+        }
         SanPham sanPham = sanPhamRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm với ID: " + id));
 
-        String name = request.getTenSanPham() != null ? request.getTenSanPham().trim() : "";
-        if (name.isEmpty()) {
-            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
-        }
+        String name = chuanHoaTenSanPham(request.getTenSanPham());
+        validateThongTinBoSungSanPham(request.getDoiTuong(), request.getTinhNang());
         if (sanPhamRepository.existsByTenSanPhamIgnoreCaseAndIdNot(name, id)) {
             throw new IllegalArgumentException("Tên sản phẩm đã tồn tại trong hệ thống");
         }
@@ -243,8 +245,8 @@ public class SanPhamServiceImpl implements SanPhamService {
         sanPham.setChatLieu(chatLieu);
         sanPham.setKieuDang(kieuDang);
         sanPham.setLoaiGiay(loaiGiay);
-        sanPham.setDoiTuong(request.getDoiTuong());
-        sanPham.setTinhNang(request.getTinhNang());
+        sanPham.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+        sanPham.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
         sanPham.setMoTa(request.getMoTa());
         if (request.getTrangThai() != null) {
             sanPham.setTrangThai(request.getTrangThai());
@@ -257,6 +259,26 @@ public class SanPhamServiceImpl implements SanPhamService {
                 : request.getHinhAnhDaiDien();
         saveOrUpdateProductImage(updated, reqImg);
         return mapToResponse(updated);
+    }
+
+    private String chuanHoaTenSanPham(String rawTen) {
+        String name = rawTen != null ? rawTen.trim().replaceAll("\\s+", " ") : "";
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+        }
+        if (name.length() > 200) {
+            throw new IllegalArgumentException("Tên sản phẩm tối đa 200 ký tự");
+        }
+        return name;
+    }
+
+    private void validateThongTinBoSungSanPham(String doiTuong, String tinhNang) {
+        if (doiTuong != null && doiTuong.trim().length() > 100) {
+            throw new IllegalArgumentException("Đối tượng sử dụng tối đa 100 ký tự");
+        }
+        if (tinhNang != null && tinhNang.trim().length() > 1000) {
+            throw new IllegalArgumentException("Tính năng nổi bật tối đa 1000 ký tự");
+        }
     }
 
     @Override
@@ -401,11 +423,11 @@ public class SanPhamServiceImpl implements SanPhamService {
     @Override
     @Transactional
     public SmartProductSaveResponse smartSave(SmartProductSaveRequest request) {
-        String rawName = request.getTenSanPham() != null ? request.getTenSanPham().trim() : "";
-        String normalizedName = rawName.replaceAll("\\s+", " ");
-        if (normalizedName.isEmpty()) {
-            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin sản phẩm không được để trống");
         }
+        String normalizedName = chuanHoaTenSanPham(request.getTenSanPham());
+        validateThongTinBoSungSanPham(request.getDoiTuong(), request.getTinhNang());
 
         XuatXu xuatXu = xuatXuRepository.findById(request.getIdXuatXu())
                 .orElseThrow(() -> new IllegalArgumentException("Vui lòng chọn Xuất xứ hợp lệ"));
@@ -425,14 +447,7 @@ public class SanPhamServiceImpl implements SanPhamService {
             com.example.datn.util.ImageValidator.validateBase64Image(productImg);
         }
 
-        // Validate hình ảnh (Magic Bytes, dung lượng tối đa 10MB)
-        if (request.getBienThes() != null) {
-            for (BienTheItem item : request.getBienThes()) {
-                if (item.getHinhAnh() != null && !item.getHinhAnh().trim().isEmpty()) {
-                    com.example.datn.util.ImageValidator.validateBase64Image(item.getHinhAnh());
-                }
-            }
-        }
+        validateBienTheItems(request.getBienThes());
 
         Optional<SanPham> existingSpOpt = sanPhamRepository.findByTenSanPhamIgnoreCase(normalizedName);
 
@@ -491,8 +506,8 @@ public class SanPhamServiceImpl implements SanPhamService {
             existingSp.setChatLieu(chatLieu);
             existingSp.setKieuDang(kieuDang);
             existingSp.setLoaiGiay(loaiGiay);
-            existingSp.setDoiTuong(request.getDoiTuong());
-            existingSp.setTinhNang(request.getTinhNang());
+            existingSp.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+            existingSp.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
             existingSp.setMoTa(request.getMoTa());
             if (request.getTrangThai() != null) {
                 existingSp.setTrangThai(request.getTrangThai());
@@ -512,7 +527,11 @@ public class SanPhamServiceImpl implements SanPhamService {
                     .build();
         }
 
-        // Case 2: Sản phẩm hoàn toàn mới -> Tạo mới Sản phẩm cha & Tạo mới toàn bộ biến thể
+        // Case 2: Sản phẩm hoàn toàn mới -> Tạo mới Sản phẩm cha & bắt buộc có ít nhất 1 biến thể
+        if (request.getBienThes() == null || request.getBienThes().isEmpty()) {
+            throw new IllegalArgumentException("Sản phẩm mới phải có ít nhất 1 biến thể (màu sắc, kích cỡ)");
+        }
+
         SanPham newSp = new SanPham();
         newSp.setTenSanPham(normalizedName);
         newSp.setMaSanPham(generateProductCode());
@@ -521,8 +540,8 @@ public class SanPhamServiceImpl implements SanPhamService {
         newSp.setChatLieu(chatLieu);
         newSp.setKieuDang(kieuDang);
         newSp.setLoaiGiay(loaiGiay);
-        newSp.setDoiTuong(request.getDoiTuong());
-        newSp.setTinhNang(request.getTinhNang());
+        newSp.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+        newSp.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
         newSp.setMoTa(request.getMoTa());
         newSp.setTrangThai(request.getTrangThai() != null ? request.getTrangThai() : true);
         newSp.setNgayTao(LocalDateTime.now());
@@ -539,6 +558,33 @@ public class SanPhamServiceImpl implements SanPhamService {
                 .maSanPham(savedSp.getMaSanPham())
                 .tenSanPham(savedSp.getTenSanPham())
                 .build();
+    }
+
+    private void validateBienTheItems(List<BienTheItem> bienThes) {
+        if (bienThes == null || bienThes.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> seenPairs = new java.util.HashSet<>();
+        java.math.BigDecimal giaMin = new java.math.BigDecimal("1000");
+        java.math.BigDecimal giaMax = new java.math.BigDecimal("1000000000");
+        for (BienTheItem item : bienThes) {
+            if (item == null || item.getIdMauSac() == null || item.getIdKichCo() == null) {
+                throw new IllegalArgumentException("Biến thể phải chọn đầy đủ màu sắc và kích cỡ");
+            }
+            String pairKey = item.getIdMauSac() + "_" + item.getIdKichCo();
+            if (!seenPairs.add(pairKey)) {
+                throw new IllegalArgumentException("Danh sách biến thể chứa cặp màu sắc và kích cỡ bị trùng");
+            }
+            if (item.getSoLuong() == null || item.getSoLuong() < 0 || item.getSoLuong() > 100000) {
+                throw new IllegalArgumentException("Số lượng biến thể phải từ 0 đến 100.000");
+            }
+            if (item.getGiaBan() == null || item.getGiaBan().compareTo(giaMin) < 0 || item.getGiaBan().compareTo(giaMax) > 0) {
+                throw new IllegalArgumentException("Giá bán biến thể phải từ 1.000 VNĐ đến 1.000.000.000 VNĐ");
+            }
+            if (item.getHinhAnh() != null && !item.getHinhAnh().trim().isEmpty()) {
+                com.example.datn.util.ImageValidator.validateBase64Image(item.getHinhAnh());
+            }
+        }
     }
 
     private void processSaveVariants(SanPham sp, List<BienTheItem> bienThes) {
@@ -760,6 +806,7 @@ public class SanPhamServiceImpl implements SanPhamService {
                     result.setTongSoDong(result.getTongSoDong() - 1);
                     continue;
                 }
+                tenSp = tenSp.trim().replaceAll("\\s+", " ");
 
                 String thuongHieu = getCellValueAsString(row.getCell(2));
                 String loaiGiay = getCellValueAsString(row.getCell(3));
@@ -776,35 +823,69 @@ public class SanPhamServiceImpl implements SanPhamService {
 
                 // Validate dòng
                 int rowNumber = r + 1;
-                if (mauSac.isEmpty()) {
+                if (tenSp.length() > 200) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Màu sắc không được để trống");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Tên sản phẩm tối đa 200 ký tự");
                     continue;
                 }
-                if (kichCo.isEmpty()) {
+                if (thuongHieu.isEmpty() || loaiGiay.isEmpty() || chatLieu.isEmpty() || kieuDang.isEmpty() || xuatXu.isEmpty()) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Kích cỡ không được để trống");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Thương hiệu, Loại giày, Chất liệu, Kiểu dáng, Xuất xứ không được để trống");
                     continue;
                 }
+                if (doiTuong.length() > 100) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Đối tượng sử dụng tối đa 100 ký tự");
+                    continue;
+                }
+                if (tinhNang.length() > 1000) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Tính năng nổi bật tối đa 1000 ký tự");
+                    continue;
+                }
+                if (mauSac.isEmpty() || mauSac.length() > 100) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Màu sắc không được để trống và tối đa 100 ký tự");
+                    continue;
+                }
+                String kichCoNorm = kichCo.trim().replace(",", ".");
+                if (kichCoNorm.isEmpty() || !kichCoNorm.matches("^\\d+(\\.\\d+)?$")) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Kích cỡ '" + kichCo + "' phải là số dương trong khoảng 10 đến 60");
+                    continue;
+                }
+                java.math.BigDecimal sizeVal = new java.math.BigDecimal(kichCoNorm);
+                if (sizeVal.compareTo(java.math.BigDecimal.TEN) < 0 || sizeVal.compareTo(java.math.BigDecimal.valueOf(60)) > 0) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Kích cỡ '" + kichCo + "' phải nằm trong khoảng từ 10 đến 60");
+                    continue;
+                }
+                kichCo = sizeVal.stripTrailingZeros().toPlainString();
 
-                int soLuong = 0;
+                int soLuong;
                 try {
-                    soLuong = Integer.parseInt(soLuongStr.replaceAll("[^0-9]", ""));
-                    if (soLuong < 0) throw new NumberFormatException();
+                    String cleanQty = soLuongStr.trim().replaceAll("[,\\s]", "");
+                    if (!cleanQty.matches("^\\d+$")) throw new NumberFormatException();
+                    soLuong = Integer.parseInt(cleanQty);
+                    if (soLuong < 0 || soLuong > 100000) throw new NumberFormatException();
                 } catch (Exception ex) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Số lượng '" + soLuongStr + "' không hợp lệ (phải là số nguyên >= 0)");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Số lượng '" + soLuongStr + "' không hợp lệ (số nguyên từ 0 đến 100.000)");
                     continue;
                 }
 
                 java.math.BigDecimal giaBan;
                 try {
-                    String cleanPrice = giaBanStr.replaceAll("[^0-9.]", "");
+                    String cleanPrice = giaBanStr.trim().replaceAll("[,\\sđĐ]|VNĐ", "");
+                    if (!cleanPrice.matches("^\\d+(\\.\\d+)?$")) throw new NumberFormatException();
                     giaBan = new java.math.BigDecimal(cleanPrice);
-                    if (giaBan.compareTo(java.math.BigDecimal.ZERO) <= 0) throw new NumberFormatException();
+                    if (giaBan.compareTo(new java.math.BigDecimal("1000")) < 0
+                            || giaBan.compareTo(new java.math.BigDecimal("1000000000")) > 0) {
+                        throw new NumberFormatException();
+                    }
                 } catch (Exception ex) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Giá bán '" + giaBanStr + "' không hợp lệ (phải > 0 VNĐ)");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Giá bán '" + giaBanStr + "' không hợp lệ (từ 1.000 đến 1.000.000.000 VNĐ)");
                     continue;
                 }
 
@@ -824,7 +905,7 @@ public class SanPhamServiceImpl implements SanPhamService {
                 rowData.tinhNang = tinhNang;
                 rowData.moTa = moTa;
 
-                String groupKey = tenSp.trim().toLowerCase();
+                String groupKey = tenSp.toLowerCase();
                 groupedProducts.computeIfAbsent(groupKey, k -> new java.util.ArrayList<>()).add(rowData);
             }
 

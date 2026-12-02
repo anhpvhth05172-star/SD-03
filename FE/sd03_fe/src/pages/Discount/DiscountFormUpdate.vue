@@ -98,12 +98,16 @@ const onMoneyInput = (key, e) => {
 const toInputDateTime = (v) => (v ? String(v).slice(0, 16) : "");
 const toLocalDateTime = (v) => (v && v.length === 16 ? v + ":00" : v);
 
+const usedCustomerIds = ref([]);
 const errors = computed(() => {
   const e = {};
-  if (!form.name) e.name = "Vui lòng nhập tên phiếu giảm giá.";
+  const ten = (form.name || "").trim().replace(/\s+/g, " ");
+  if (!ten) e.name = "Vui lòng nhập tên phiếu giảm giá.";
+  else if (ten.length < 2 || ten.length > 200)
+    e.name = "Tên phiếu phải từ 2 đến 200 ký tự.";
 
-  if (!form.quantity || form.quantity < 1)
-    e.quantity = "Số lượng phải lớn hơn hoặc bằng 1.";
+  if (!form.quantity || !Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1)
+    e.quantity = "Số lượng phải là số nguyên lớn hơn hoặc bằng 1.";
   else if (form.quantity < form.usedCount)
     e.quantity = `Số lượng không được nhỏ hơn số đã sử dụng (${form.usedCount}).`;
 
@@ -120,9 +124,11 @@ const errors = computed(() => {
       form.discountValue > 100
     )
       e.discountValue = "Mức giảm (%) phải nằm trong khoảng từ 1% đến 100%.";
-  } else if (!form.discountValue || form.discountValue <= 0) {
-    e.discountValue = "Số tiền giảm phải lớn hơn 0.";
-  } else if (form.minOrder !== null && form.discountValue > form.minOrder) {
+    if (form.maxDiscount !== null && form.maxDiscount !== "" && Number(form.maxDiscount) <= 0)
+      e.maxDiscount = "Mức giảm tối đa phải lớn hơn 0.";
+  } else if (!form.discountValue || form.discountValue < 1000) {
+    e.discountValue = "Số tiền giảm tối thiểu phải từ 1.000đ trở lên.";
+  } else if (form.minOrder !== null && form.minOrder > 0 && form.discountValue > form.minOrder) {
     e.discountValue = "Số tiền giảm không được lớn hơn đơn hàng tối thiểu.";
   }
 
@@ -139,8 +145,8 @@ const errors = computed(() => {
     e.endDate = "Vui lòng chọn ngày kết thúc.";
   } else if (form.endDate !== original.endDate && form.endDate < nowStr.value) {
     e.endDate = "Ngày kết thúc không được ở quá khứ.";
-  } else if (form.startDate && form.endDate < form.startDate) {
-    e.endDate = "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.";
+  } else if (form.startDate && form.endDate <= form.startDate) {
+    e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
   }
 
   if (isPrivate.value && form.customerIds.length === 0)
@@ -206,7 +212,7 @@ const toggleAll = (checked) => {
   const ids = filteredCustomers.value.map((c) => c.id);
   form.customerIds = checked
     ? [...new Set([...form.customerIds, ...ids])]
-    : form.customerIds.filter((cid) => !ids.includes(cid));
+    : form.customerIds.filter((cid) => !ids.includes(cid) || usedCustomerIds.value.includes(cid));
   touch("customerIds");
 };
 
@@ -274,6 +280,7 @@ const loadDetail = async () => {
     form.status = d.trangThai ?? true;
     // API trả khachHangs: [{ idKhachHang, maKhachHang, ... }]
     form.customerIds = (d.khachHangs ?? []).map((k) => k.idKhachHang);
+    usedCustomerIds.value = (d.khachHangs ?? []).filter((k) => k.ngaySuDung).map((k) => k.idKhachHang);
     if (form.scope === "private")
       form.quantity = form.customerIds.length || null;
 
@@ -306,7 +313,7 @@ const submit = async () => {
   const data = {
     id,
     maPhieuGiamGia: form.code,
-    tenPhieuGiamGia: form.name,
+    tenPhieuGiamGia: (form.name || "").trim().replace(/\s+/g, " "),
     loaiGiamGia: LOAI_GIAM[form.discountType],
     giaTriGiam: form.discountValue,
     giamToiDa:
@@ -618,11 +625,11 @@ const submit = async () => {
 
         <div class="radio-row">
           <label class="radio">
-            <input v-model="form.scope" type="radio" value="public" />
+            <input v-model="form.scope" type="radio" value="public" disabled />
             <span>Tất cả (Công khai)</span>
           </label>
           <label class="radio">
-            <input v-model="form.scope" type="radio" value="private" />
+            <input v-model="form.scope" type="radio" value="private" disabled />
             <span>Nhóm chỉ định (Cá nhân)</span>
           </label>
         </div>
@@ -693,6 +700,8 @@ const submit = async () => {
                       v-model="form.customerIds"
                       type="checkbox"
                       :value="c.id"
+                      :disabled="usedCustomerIds.includes(c.id)"
+                      :title="usedCustomerIds.includes(c.id) ? 'Khách hàng đã sử dụng phiếu này' : ''"
                       @change="touch('customerIds')"
                     />
                   </td>

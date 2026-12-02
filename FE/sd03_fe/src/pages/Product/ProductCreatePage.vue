@@ -480,10 +480,11 @@ const validateForm = () => {
   clearErrors()
   let isValid = true
 
-  if (!form.name || !form.name.trim()) {
+  const cleanName = (form.name || '').trim().replace(/\s+/g, ' ')
+  if (!cleanName) {
     errors.name = 'Vui lòng nhập tên sản phẩm'
     isValid = false
-  } else if (form.name.trim().length > 200) {
+  } else if (cleanName.length > 200) {
     errors.name = 'Tên sản phẩm tối đa 200 ký tự'
     isValid = false
   }
@@ -518,6 +519,14 @@ const mergePreviewData = ref(null)
 const saveProduct = async (confirmMerge = false) => {
   if (!validateForm()) {
     showToast('Vui lòng điền đầy đủ các thuộc tính bắt buộc (*)!', 'warning')
+    return
+  }
+  if (form.gender && String(form.gender).trim().length > 100) {
+    showToast('Đối tượng sử dụng tối đa 100 ký tự', 'warning')
+    return
+  }
+  if (form.feature && String(form.feature).trim().length > 1000) {
+    showToast('Tính năng nổi bật tối đa 1000 ký tự', 'warning')
     return
   }
 
@@ -564,8 +573,13 @@ const saveProduct = async (confirmMerge = false) => {
     }
   }
 
+  if (bienThes.length === 0) {
+    showToast('Vui lòng chọn ít nhất 1 biến thể (màu sắc, kích cỡ) hợp lệ cho sản phẩm!', 'warning')
+    return
+  }
+
   const payload = {
-    tenSanPham: form.name.trim(),
+    tenSanPham: form.name.trim().replace(/\s+/g, ' '),
     idThuongHieu: Number(form.brand),
     idLoaiGiay: Number(form.category),
     idChatLieu: Number(form.material),

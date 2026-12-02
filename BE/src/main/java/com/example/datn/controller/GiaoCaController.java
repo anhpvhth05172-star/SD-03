@@ -65,10 +65,13 @@ public class GiaoCaController {
     @PostMapping("/{id}/ket-ca")
     public CaLamViecDto ketCa(
         @PathVariable Long id,
-        @RequestBody KetCaRequest request,
+        @RequestBody(required = false) KetCaRequest request,
         Authentication auth
     ) {
         idNhanVien(auth);
+        if (request == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Thiếu thông tin kết ca");
+        }
         return giaoCaService.ketCa(id, request.getTienThucTe(), request.getTienChi(), request.getLyDoLech(), request.getGhiChu());
     }
 

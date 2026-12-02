@@ -331,8 +331,16 @@ const sendBulkEmail = async () => {
     notifyWarning('Vui lòng nhập tiêu đề email')
     return
   }
+  if (tieuDe.length > 200) {
+    notifyWarning('Tiêu đề email không được vượt quá 200 ký tự')
+    return
+  }
   if (!noiDung) {
     notifyWarning('Vui lòng nhập nội dung email')
+    return
+  }
+  if (noiDung.length > 5000) {
+    notifyWarning('Nội dung email không được vượt quá 5000 ký tự')
     return
   }
   const soLuong = selectedIds.value.length

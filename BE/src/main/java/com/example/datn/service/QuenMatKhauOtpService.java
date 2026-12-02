@@ -45,12 +45,16 @@ public class QuenMatKhauOtpService {
 
     public synchronized void xacNhan(String email, String ma) {
         String khoa = chuanHoaKhoa(email);
+        String maChuanHoa = ma == null ? "" : ma.trim();
+        if (!maChuanHoa.matches("^\\d{6}$")) {
+            throw new IllegalArgumentException("Mã xác nhận phải gồm đúng 6 chữ số");
+        }
         BanGhiOtp banGhi = bang.get(khoa);
         if (banGhi == null || System.currentTimeMillis() > banGhi.hanHetHetHan || banGhi.soLanSai >= toiDaSai) {
             bang.remove(khoa);
             throw new IllegalArgumentException("Mã xác nhận không đúng hoặc đã hết hiệu lực, vui lòng gửi lại mã");
         }
-        if (!banGhi.ma.equals(ma)) {
+        if (!banGhi.ma.equals(maChuanHoa)) {
             banGhi.soLanSai++;
             if (banGhi.soLanSai >= toiDaSai) {
                 bang.remove(khoa);

@@ -121,9 +121,17 @@ const moFormSua = (ca) => {
 const luuForm = async () => {
   formError.value = ''
   const f = form.value
-  const ten = f.ten.trim()
+  const ten = f.ten.trim().replace(/\s+/g, ' ')
   if (!ten) {
     formError.value = 'Vui lòng nhập tên ca làm'
+    return
+  }
+  if (ten.length < 3 || ten.length > 70) {
+    formError.value = 'Tên ca làm phải từ 3 đến 70 ký tự'
+    return
+  }
+  if (!/^[\p{L}\p{N}\s\-_()]+$/u.test(ten) || !/[\p{L}\p{N}]/u.test(ten)) {
+    formError.value = 'Tên ca làm chỉ được chứa chữ cái, chữ số, khoảng trắng và (- _ ())'
     return
   }
   if (!f.batDau || !f.ketThuc) {
@@ -132,6 +140,13 @@ const luuForm = async () => {
   }
   if (f.batDau === f.ketThuc) {
     formError.value = 'Giờ kết thúc không được trùng giờ bắt đầu'
+    return
+  }
+  const [bdH, bdM] = f.batDau.split(':').map(Number)
+  const [ktH, ktM] = f.ketThuc.split(':').map(Number)
+  const thoiLuongPhut = (ktH * 60 + ktM - (bdH * 60 + bdM) + 1440) % 1440
+  if (thoiLuongPhut < 30 || thoiLuongPhut > 720) {
+    formError.value = 'Thời lượng ca làm phải từ 30 phút đến 12 giờ'
     return
   }
   const payload = { ten, batDau: f.batDau, ketThuc: f.ketThuc }
@@ -320,7 +335,7 @@ const luuForm = async () => {
         <div class="modal-body">
           <div class="form-field">
             <label class="form-label">Tên ca làm <span class="req">*</span></label>
-            <input v-model="form.ten" type="text" class="form-control" placeholder="VD: Ca sáng, Ca chiều..." maxlength="50" />
+            <input v-model="form.ten" type="text" class="form-control" placeholder="VD: Ca sáng, Ca chiều..." maxlength="70" />
           </div>
 
           <div class="form-row-2">

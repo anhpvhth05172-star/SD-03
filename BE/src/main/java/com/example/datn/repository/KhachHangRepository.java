@@ -29,6 +29,10 @@ public interface KhachHangRepository extends JpaRepository<KhachHang, Long> {
 
     boolean existsByEmailAndIdNot(String email, Long id);
 
+    boolean existsBySoDienThoai(String soDienThoai);
+
+    boolean existsBySoDienThoaiAndIdNot(String soDienThoai, Long id);
+
     Optional<KhachHang> findByEmail(String email);
 
     Optional<KhachHang> findFirstBySoDienThoai(String soDienThoai);

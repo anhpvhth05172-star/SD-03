@@ -28,7 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthService {
 
     private static final String EMAIL_REGEX = "^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$";
-    private static final String PHONE_REGEX = "^0\\d{9}$";
+    private static final String PHONE_REGEX = "^0[35789]\\d{8}$";
     private static final Pattern KY_TU_CAM_DANG_NHAP = Pattern.compile("[<>\\u0000-\\u001F\\u007F]");
 
     private final KhachHangRepository khachHangRepository;
@@ -76,6 +76,9 @@ public class AuthService {
         if (tenTaiKhoan.length() > 100) {
             throw new IllegalArgumentException("Tên tài khoản không được vượt quá 100 ký tự");
         }
+        if (tenTaiKhoan.contains("@") || KY_TU_CAM_DANG_NHAP.matcher(tenTaiKhoan).find()) {
+            throw new IllegalArgumentException("Tên tài khoản không được chứa ký tự @ hoặc ký tự đặc biệt");
+        }
         if (isBlank(req.getEmail())) {
             throw new IllegalArgumentException("Email không được để trống");
         }
@@ -113,6 +116,9 @@ public class AuthService {
         }
         if (khachHangRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Email đã được sử dụng");
+        }
+        if (khachHangRepository.existsBySoDienThoai(soDienThoai)) {
+            throw new IllegalArgumentException("Số điện thoại đã được sử dụng");
         }
 
         KhachHang khachHang = new KhachHang();

@@ -47,10 +47,11 @@ const kiemTraTrongGioNhanCa = (ca) => {
   const [ktH, ktM] = ca.ketThuc.split(':').map(Number)
   const bdMinutes = bdH * 60 + bdM
   const ktMinutes = ktH * 60 + ktM
+  if (bdMinutes === ktMinutes) return false
 
   const bdChoPhep = (bdMinutes - 30 + 1440) % 1440
 
-  if (ktMinutes > bdMinutes) {
+  if (bdChoPhep <= ktMinutes) {
     return nowMinutes >= bdChoPhep && nowMinutes < ktMinutes
   } else {
     return nowMinutes >= bdChoPhep || nowMinutes < ktMinutes
@@ -153,6 +154,10 @@ const batDauCa = async () => {
   const tienDauCa = Number(moCaForm.tienDauCa)
   if (!Number.isFinite(tienDauCa) || tienDauCa < 0) {
     moCaError.value = 'Tiền đầu ca phải là số không âm'
+    return
+  }
+  if (moCaForm.ghiChu && moCaForm.ghiChu.trim().length > 255) {
+    moCaError.value = 'Ghi chú mở ca không được vượt quá 255 ký tự'
     return
   }
   if (!isAdmin.value && selectedCa.value && !kiemTraTrongGioNhanCa(selectedCa.value)) {
@@ -264,7 +269,7 @@ watch(() => route.fullPath, () => {
         </div>
         <div class="f-item">
           <label for="open-note">Ghi chú khi mở ca</label>
-          <input id="open-note" v-model="moCaForm.ghiChu" class="f-control" type="text" maxlength="500" placeholder="Ghi chú mở ca (nếu có)..." />
+          <input id="open-note" v-model="moCaForm.ghiChu" class="f-control" type="text" maxlength="255" placeholder="Ghi chú mở ca (tối đa 255 ký tự)..." />
         </div>
         <div class="f-item staff-field">
           <label>Nhân viên trực quầy <b>*</b></label>

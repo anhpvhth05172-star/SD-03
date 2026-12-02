@@ -8,6 +8,16 @@ import { money, resetCartLocal } from '@/components/store'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 import { layDiaGioi, layPhuongXa, timTinh } from '@/api/diaGioi'
 import { notifySuccess, notifyError, notifyDeleteConfirm } from '@/utils/notify'
+import {
+  batBuoc,
+  chuanHoaKhoangTrang,
+  doDaiTrongKhoang,
+  duTuoiTrongKhoang,
+  emailHopLe,
+  kiemTra,
+  soDienThoaiHopLe,
+  toiDa,
+} from '@/utils/validate'
 
 const router = useRouter()
 const localUser = ref(getUser())
@@ -32,7 +42,7 @@ const editForm = ref({
   email: '',
   soDienThoai: '',
   ngaySinh: '',
-  gioiTinh: 'Nam',
+  gioiTinh: 'NAM',
 })
 const savingProfile = ref(false)
 const editError = ref('')
@@ -236,6 +246,23 @@ const copyVoucher = (code) => {
   }, 2500)
 }
 
+const chuanHoaMaGioiTinh = (val) => {
+  const s = String(val || '').trim().toUpperCase()
+  if (s === 'NAM') return 'NAM'
+  if (s === 'NU' || s === 'NỮ') return 'NU'
+  if (s === 'KHAC' || s === 'KHÁC') return 'KHAC'
+  return 'NAM'
+}
+
+const tenGioiTinh = (val) => {
+  if (!val) return 'Chưa cập nhật'
+  const s = String(val).trim().toUpperCase()
+  if (s === 'NAM') return 'Nam'
+  if (s === 'NU' || s === 'NỮ') return 'Nữ'
+  if (s === 'KHAC' || s === 'KHÁC') return 'Khác'
+  return val
+}
+
 const moModalSua = () => {
   editError.value = ''
   editForm.value = {
@@ -243,7 +270,7 @@ const moModalSua = () => {
     email: thongTin.value?.email || '',
     soDienThoai: thongTin.value?.soDienThoai || '',
     ngaySinh: thongTin.value?.ngaySinh ? String(thongTin.value.ngaySinh).split('T')[0] : '',
-    gioiTinh: thongTin.value?.gioiTinh || 'Nam',
+    gioiTinh: thongTin.value?.gioiTinh ? chuanHoaMaGioiTinh(thongTin.value.gioiTinh) : 'NAM',
   }
   showEditModal.value = true
 }
@@ -255,26 +282,29 @@ const dongModalSua = () => {
 
 const luuThongTin = async () => {
   editError.value = ''
-  if (!editForm.value.tenKhachHang || !editForm.value.tenKhachHang.trim()) {
-    editError.value = 'Họ và tên không được để trống'
+  const tenChuan = chuanHoaKhoangTrang(editForm.value.tenKhachHang)
+  const loi = kiemTra([
+    batBuoc(tenChuan, 'Họ và tên'),
+    doDaiTrongKhoang(tenChuan, 2, 150, 'Họ và tên'),
+    batBuoc(editForm.value.email, 'Email'),
+    toiDa(editForm.value.email, 150, 'Email'),
+    emailHopLe(editForm.value.email),
+    soDienThoaiHopLe(editForm.value.soDienThoai),
+    duTuoiTrongKhoang(editForm.value.ngaySinh, 16, 85, 'Khách hàng phải đủ 16 tuổi.', 'Khách hàng không được quá 85 tuổi.'),
+  ])
+  if (loi) {
+    editError.value = loi
     return
   }
-  if (!editForm.value.email || !editForm.value.email.trim()) {
-    editError.value = 'Email không được để trống'
-    return
-  }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editForm.value.email.trim())) {
-    editError.value = 'Địa chỉ email không đúng định dạng (VD: nguyenvan@gmail.com)'
-    return
-  }
+  const gt = chuanHoaMaGioiTinh(editForm.value.gioiTinh)
   savingProfile.value = true
   try {
     const res = await http.put('/auth/thong-tin', {
-      tenKhachHang: editForm.value.tenKhachHang.trim(),
+      tenKhachHang: tenChuan,
       email: editForm.value.email.trim(),
       soDienThoai: editForm.value.soDienThoai ? editForm.value.soDienThoai.trim() : null,
       ngaySinh: editForm.value.ngaySinh || null,
-      gioiTinh: editForm.value.gioiTinh || null,
+      gioiTinh: gt,
     })
     thongTin.value = res.data || {}
     try {
@@ -385,6 +415,10 @@ const luuDiaChi = async () => {
   }
   if (!cuThe) {
     addrError.value = 'Vui lòng nhập địa chỉ cụ thể'
+    return
+  }
+  if (cuThe.length < 2) {
+    addrError.value = 'Địa chỉ cụ thể phải có ít nhất 2 ký tự'
     return
   }
   if (cuThe.length > 255) {
@@ -699,7 +733,7 @@ onMounted(() => {
                 <div class="col-md-6 col-lg-4">
                   <div class="info-cell">
                     <span class="info-label">Giới tính</span>
-                    <span class="info-value">{{ thongTin?.gioiTinh || 'Chưa cập nhật' }}</span>
+                    <span class="info-value">{{ tenGioiTinh(thongTin?.gioiTinh) }}</span>
                   </div>
                 </div>
 
@@ -1024,9 +1058,9 @@ onMounted(() => {
             <div class="col-sm-6">
               <label class="form-label fw-medium small">Giới tính</label>
               <select v-model="editForm.gioiTinh" class="form-select">
-                <option value="Nam">Nam</option>
-                <option value="Nữ">Nữ</option>
-                <option value="Khác">Khác</option>
+                <option value="NAM">Nam</option>
+                <option value="NU">Nữ</option>
+                <option value="KHAC">Khác</option>
               </select>
             </div>
           </div>

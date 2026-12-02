@@ -75,18 +75,24 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy phiếu giảm giá"));
 
         String ma = req.getMaPhieuGiamGia() == null ? "" : req.getMaPhieuGiamGia().trim();
-        String ten = req.getTenPhieuGiamGia() == null ? "" : req.getTenPhieuGiamGia().trim();
-        if (ma.isEmpty() || ma.length() > 50) throw bad("Mã phiếu không được để trống và tối đa 50 ký tự");
+        String ten = chuanHoaKhoangTrang(req.getTenPhieuGiamGia());
+        if (ma.isEmpty() || ma.length() > 50 || !ma.matches("^[A-Za-z0-9_-]{3,50}$"))
+            throw bad("Mã phiếu phải từ 3 đến 50 ký tự (chữ, số, -, _)");
         if (phieuRepo.existsByMaPhieuGiamGiaAndIdNot(ma, req.getId())) throw bad("Mã phiếu đã tồn tại");
-        if (ten.isEmpty() || ten.length() > 200) throw bad("Tên phiếu không được để trống và tối đa 200 ký tự");
+        if (ten.length() < 2 || ten.length() > 200) throw bad("Tên phiếu phải từ 2 đến 200 ký tự");
         if (!"PERCENT".equals(req.getLoaiGiamGia()) && !"AMOUNT".equals(req.getLoaiGiamGia()))
             throw bad("Loại giảm giá không hợp lệ");
-        if (req.getGiaTriGiam() == null || req.getGiaTriGiam().signum() <= 0
-                || ("PERCENT".equals(req.getLoaiGiamGia())
-                    && req.getGiaTriGiam().compareTo(BigDecimal.valueOf(100)) > 0))
-            throw bad("Giá trị giảm không hợp lệ (phần trăm tối đa 100)");
-        if (req.getGiamToiDa() != null && req.getGiamToiDa().signum() < 0)
-            throw bad("Mức giảm tối đa không được âm");
+        if (req.getGiaTriGiam() == null || req.getGiaTriGiam().signum() <= 0)
+            throw bad("Giá trị giảm phải lớn hơn 0");
+        if ("PERCENT".equals(req.getLoaiGiamGia())
+                && (req.getGiaTriGiam().compareTo(BigDecimal.ONE) < 0
+                    || req.getGiaTriGiam().compareTo(BigDecimal.valueOf(100)) > 0))
+            throw bad("Phần trăm giảm phải từ 1 đến 100");
+        if ("AMOUNT".equals(req.getLoaiGiamGia())
+                && req.getGiaTriGiam().compareTo(BigDecimal.valueOf(1000)) < 0)
+            throw bad("Số tiền giảm tối thiểu phải từ 1.000đ trở lên");
+        if (req.getGiamToiDa() != null && req.getGiamToiDa().signum() <= 0)
+            throw bad("Mức giảm tối đa phải lớn hơn 0");
         if (req.getHoaDonToiThieu() != null && req.getHoaDonToiThieu().signum() < 0)
             throw bad("Hóa đơn tối thiểu không được âm");
         if ("AMOUNT".equals(req.getLoaiGiamGia())
@@ -196,8 +202,16 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         }
 
         // ==================== Cập nhật thông tin phiếu ====================
+        boolean trangThaiMoi = req.getTrangThai() != null ? req.getTrangThai() : wasActive;
+        if (!req.getNgayBatDau().equals(db.getNgayBatDau())
+                && req.getNgayBatDau().isBefore(LocalDateTime.now().minusMinutes(1))) {
+            throw bad("Ngày bắt đầu mới không được ở trong quá khứ");
+        }
+        if (trangThaiMoi && req.getNgayKetThuc().isBefore(LocalDateTime.now())) {
+            throw bad("Không thể kích hoạt phiếu giảm giá đã hết hạn");
+        }
         db.setMaPhieuGiamGia(req.getMaPhieuGiamGia().trim());
-        db.setTenPhieuGiamGia(req.getTenPhieuGiamGia().trim());
+        db.setTenPhieuGiamGia(chuanHoaKhoangTrang(req.getTenPhieuGiamGia()));
         db.setLoaiGiamGia(req.getLoaiGiamGia());
         db.setGiaTriGiam(req.getGiaTriGiam());
         db.setGiamToiDa(isPercent ? req.getGiamToiDa() : null);
@@ -205,8 +219,8 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         db.setNgayBatDau(req.getNgayBatDau());
         db.setNgayKetThuc(req.getNgayKetThuc());
         db.setSoLuong(req.getSoLuong());
-        db.setTrangThai(req.getTrangThai());
-        db.setMoTa(req.getMoTa());
+        db.setTrangThai(trangThaiMoi);
+        db.setMoTa(req.getMoTa() == null ? null : req.getMoTa().trim());
         db.setNgayCapNhat(LocalDateTime.now());
         // Giữ nguyên: soLuongDaSuDung, ngayTao, phamVi
 
@@ -254,6 +268,13 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
     @Transactional
     public Long themPhieuGiamGia(PhieuGiamGiaRequest req) {
         validate(req);
+        LocalDateTime now = LocalDateTime.now();
+        if (req.getNgayBatDau().isBefore(now.minusMinutes(1))) {
+            throw bad("Ngày bắt đầu không được ở trong quá khứ");
+        }
+        if (!req.getNgayKetThuc().isAfter(now)) {
+            throw bad("Ngày kết thúc phải sau thời điểm hiện tại");
+        }
         if (phieuRepo.existsByMaPhieuGiamGia(req.getMaPhieuGiamGia().trim())) {
             throw bad("Mã phiếu đã tồn tại");
         }
@@ -265,6 +286,9 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         List<KhachHang> khachHangs = List.of();
         if (caNhan) {
             Set<Long> ids = Set.copyOf(req.getDanhSachKhachHangId());
+            if (req.getSoLuong() < ids.size()) {
+                throw bad("Số lượng phải ≥ số khách hàng được chọn (" + ids.size() + ")");
+            }
             khachHangs = khachHangRepo.findAllById(ids);
             if (khachHangs.size() != ids.size()) {
                 throw bad("Có khách hàng không tồn tại");
@@ -273,7 +297,7 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
 
         PhieuGiamGia p = new PhieuGiamGia();
         p.setMaPhieuGiamGia(req.getMaPhieuGiamGia().trim());
-        p.setTenPhieuGiamGia(req.getTenPhieuGiamGia().trim());
+        p.setTenPhieuGiamGia(chuanHoaKhoangTrang(req.getTenPhieuGiamGia()));
         p.setLoaiGiamGia(req.getLoaiGiamGia());
         p.setGiaTriGiam(req.getGiaTriGiam());
         p.setGiamToiDa(isPercent ? req.getGiamToiDa() : null);
@@ -284,7 +308,7 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         p.setSoLuongDaSuDung(0);
         p.setTrangThai(req.getTrangThai() == null || req.getTrangThai());
         p.setPhamVi(caNhan ? CA_NHAN : CONG_KHAI);
-        p.setMoTa(req.getMoTa());
+        p.setMoTa(req.getMoTa() == null ? null : req.getMoTa().trim());
         p.setNgayTao(LocalDateTime.now());
         p.setNgayCapNhat(LocalDateTime.now());
         p = phieuRepo.save(p);
@@ -366,26 +390,33 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
     private void validate(PhieuGiamGiaRequest r) {
         if (r == null) throw bad("Thiếu thông tin phiếu giảm giá");
         if (isBlank(r.getMaPhieuGiamGia())) throw bad("Vui lòng nhập mã phiếu");
-        if (isBlank(r.getTenPhieuGiamGia())) throw bad("Vui lòng nhập tên phiếu");
-        if (r.getMaPhieuGiamGia().trim().length() > 50) throw bad("Mã phiếu tối đa 50 ký tự");
-        if (r.getTenPhieuGiamGia().trim().length() > 200) throw bad("Tên phiếu tối đa 200 ký tự");
+        String ma = r.getMaPhieuGiamGia().trim();
+        if (!ma.matches("^[A-Za-z0-9_-]{3,50}$"))
+            throw bad("Mã phiếu phải từ 3 đến 50 ký tự (chữ, số, -, _)");
+        String ten = chuanHoaKhoangTrang(r.getTenPhieuGiamGia());
+        if (ten.isEmpty()) throw bad("Vui lòng nhập tên phiếu");
+        if (ten.length() < 2 || ten.length() > 200) throw bad("Tên phiếu phải từ 2 đến 200 ký tự");
         if (r.getMoTa() != null && r.getMoTa().length() > 500) throw bad("Mô tả tối đa 500 ký tự");
 
         if (!"PERCENT".equals(r.getLoaiGiamGia()) && !"AMOUNT".equals(r.getLoaiGiamGia()))
             throw bad("Loại giảm giá không hợp lệ");
         if (r.getGiaTriGiam() == null || r.getGiaTriGiam().signum() <= 0)
             throw bad("Giá trị giảm phải lớn hơn 0");
-        if (r.getGiamToiDa() != null && r.getGiamToiDa().signum() < 0)
-            throw bad("Mức giảm tối đa không được âm");
+        if ("PERCENT".equals(r.getLoaiGiamGia())
+                && (r.getGiaTriGiam().compareTo(BigDecimal.ONE) < 0
+                    || r.getGiaTriGiam().compareTo(BigDecimal.valueOf(100)) > 0))
+            throw bad("Phần trăm giảm phải từ 1 đến 100");
+        if ("AMOUNT".equals(r.getLoaiGiamGia())
+                && r.getGiaTriGiam().compareTo(BigDecimal.valueOf(1000)) < 0)
+            throw bad("Số tiền giảm tối thiểu phải từ 1.000đ trở lên");
+        if (r.getGiamToiDa() != null && r.getGiamToiDa().signum() <= 0)
+            throw bad("Mức giảm tối đa phải lớn hơn 0");
         if (r.getHoaDonToiThieu() != null && r.getHoaDonToiThieu().signum() < 0)
             throw bad("Hóa đơn tối thiểu không được âm");
         if ("AMOUNT".equals(r.getLoaiGiamGia())
                 && r.getHoaDonToiThieu() != null && r.getHoaDonToiThieu().signum() > 0
                 && r.getGiaTriGiam().compareTo(r.getHoaDonToiThieu()) > 0)
             throw bad("Giá trị giảm không được lớn hơn hóa đơn tối thiểu");
-        if ("PERCENT".equals(r.getLoaiGiamGia())
-                && r.getGiaTriGiam().compareTo(BigDecimal.valueOf(100)) > 0)
-            throw bad("Phần trăm giảm tối đa là 100");
 
         if (r.getSoLuong() == null || r.getSoLuong() < 1) throw bad("Số lượng phải từ 1 trở lên");
 
@@ -410,6 +441,11 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
                         HttpStatus.NOT_FOUND, "Không tìm thấy phiếu giảm giá"));
 
         Boolean newStatus = !Boolean.TRUE.equals(phieu.getTrangThai());
+        if (Boolean.TRUE.equals(newStatus)
+                && phieu.getNgayKetThuc() != null
+                && phieu.getNgayKetThuc().isBefore(LocalDateTime.now())) {
+            throw bad("Phiếu giảm giá đã hết hạn, không thể kích hoạt lại");
+        }
         phieu.setTrangThai(newStatus);
         phieu.setNgayCapNhat(LocalDateTime.now());
         phieuRepo.save(phieu);
@@ -425,6 +461,10 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         }
 
         return newStatus;
+    }
+
+    private String chuanHoaKhoangTrang(String s) {
+        return s == null ? "" : s.trim().replaceAll("\\s+", " ");
     }
 
     private boolean isBlank(String s) { return s == null || s.isBlank(); }

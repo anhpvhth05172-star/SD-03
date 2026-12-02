@@ -381,11 +381,32 @@ onUnmounted(() => {
   document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
 });
 
+const getOtherLinesVariantQty = (item) => {
+  const vId = Number(item.idSanPhamChiTiet || item.variantId || item.id);
+  if (!Number.isFinite(vId)) return 0;
+  return items.value
+    .filter((x) => rowKey(x) !== rowKey(item) && Number(x.idSanPhamChiTiet || x.variantId || x.id) === vId)
+    .reduce((s, x) => s + Number(x.qty || 0), 0);
+};
+
 const handleQtyChange = async (item, delta) => {
-  const newQty = item.qty + delta;
+  const newQty = Number(item.qty || 0) + delta;
   if (newQty < 1) return;
-  if (item.stock != null && newQty > item.stock) {
-    actionError.value = `Kho chỉ còn ${item.stock} sản phẩm`;
+  const stockLimit = item.stock != null ? Number(item.stock) : Infinity;
+  if (stockLimit <= 0) {
+    actionError.value = "Sản phẩm này đã hết hàng";
+    setTimeout(() => (actionError.value = ""), 3000);
+    return;
+  }
+  const otherQty = getOtherLinesVariantQty(item);
+  const totalVariantQty = otherQty + newQty;
+  if (totalVariantQty > stockLimit) {
+    actionError.value = `Kho chỉ còn ${stockLimit} sản phẩm`;
+    setTimeout(() => (actionError.value = ""), 3000);
+    return;
+  }
+  if (totalVariantQty > 100) {
+    actionError.value = "Tổng số lượng của mỗi sản phẩm trong giỏ tối đa 100";
     setTimeout(() => (actionError.value = ""), 3000);
     return;
   }
@@ -457,15 +478,34 @@ const handleQtyChange = async (item, delta) => {
 
 const handleQtyDirectInput = async (item, event) => {
   const raw = String(event?.target?.value ?? "").trim();
-  const parsed = parseInt(raw, 10);
+  const parsed = /^\d+$/.test(raw) ? parseInt(raw, 10) : NaN;
   if (!Number.isFinite(parsed) || parsed < 1) {
     if (event?.target) event.target.value = item.qty;
     return;
   }
-  const maxStock = item.stock != null ? Number(item.stock) : Infinity;
-  const targetQty = maxStock > 0 ? Math.min(parsed, maxStock) : 1;
-  if (parsed > maxStock) {
-    actionError.value = `Kho chỉ còn ${maxStock} sản phẩm`;
+  const stockLimit = item.stock != null ? Number(item.stock) : Infinity;
+  if (stockLimit <= 0) {
+    actionError.value = "Sản phẩm này đã hết hàng";
+    setTimeout(() => (actionError.value = ""), 3000);
+    if (event?.target) event.target.value = item.qty;
+    return;
+  }
+  const otherQty = getOtherLinesVariantQty(item);
+  const maxForLine = Math.max(0, Math.min(stockLimit, 100) - otherQty);
+  if (maxForLine <= 0) {
+    actionError.value = stockLimit <= 100
+      ? `Kho chỉ còn ${stockLimit} sản phẩm`
+      : "Tổng số lượng của mỗi sản phẩm trong giỏ tối đa 100";
+    setTimeout(() => (actionError.value = ""), 3000);
+    if (event?.target) event.target.value = item.qty;
+    return;
+  }
+  const targetQty = Math.min(parsed, maxForLine);
+  if (parsed + otherQty > stockLimit) {
+    actionError.value = `Kho chỉ còn ${stockLimit} sản phẩm`;
+    setTimeout(() => (actionError.value = ""), 3000);
+  } else if (parsed + otherQty > 100) {
+    actionError.value = "Tổng số lượng của mỗi sản phẩm trong giỏ tối đa 100";
     setTimeout(() => (actionError.value = ""), 3000);
   }
   const delta = targetQty - Number(item.qty || 1);

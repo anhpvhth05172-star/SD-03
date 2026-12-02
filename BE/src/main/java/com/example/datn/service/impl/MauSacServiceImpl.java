@@ -39,18 +39,19 @@ public class MauSacServiceImpl implements MauSacService {
     @Override
     @Transactional
     public AttributeResponse create(AttributeRequest request) {
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Màu sắc");
         validateColorCode(request.getMoTa());
         if (mauSacRepository.existsByTenMauIgnoreCase(name)) {
             throw new DuplicateRecordException("Tên Màu sắc '" + name + "' đã tồn tại trong hệ thống!");
         }
 
-        String ma = request.getMa();
-        if (ma == null || ma.trim().isEmpty()) {
-            ma = String.format("MS%03d", mauSacRepository.count() + 1);
-        } else {
-            ma = ma.trim().toUpperCase();
-        }
+        String ma = ThuocTinhValidator.resolveCode(
+                request.getMa(),
+                "MS",
+                mauSacRepository.count() + 1,
+                mauSacRepository::existsByMaMauIgnoreCase,
+                "Màu sắc"
+        );
 
         MauSac entity = new MauSac(null, ma, name, request.getMoTa() != null ? request.getMoTa().trim() : "", request.getTrangThai() != null ? request.getTrangThai() : true);
         MauSac saved = mauSacRepository.save(entity);
@@ -61,11 +62,21 @@ public class MauSacServiceImpl implements MauSacService {
     @Transactional
     public AttributeResponse update(Long id, AttributeRequest request) {
         MauSac entity = findById(id);
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Màu sắc");
         validateColorCode(request.getMoTa());
 
         if (mauSacRepository.existsByTenMauIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateRecordException("Tên Màu sắc '" + name + "' đã tồn tại ở bản ghi khác!");
+        }
+        if (request.getMa() != null && !request.getMa().trim().isEmpty()) {
+            String maMoi = request.getMa().trim().toUpperCase();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã Màu sắc không được vượt quá 50 ký tự!");
+            }
+            if (mauSacRepository.existsByMaMauIgnoreCaseAndIdNot(maMoi, id)) {
+                throw new DuplicateRecordException("Mã Màu sắc '" + maMoi + "' đã tồn tại ở bản ghi khác!");
+            }
+            entity.setMaMau(maMoi);
         }
 
         entity.setTenMau(name);

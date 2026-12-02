@@ -44,6 +44,8 @@ public interface SanPhamChiTietRepository extends JpaRepository<SanPhamChiTiet, 
 
     boolean existsByMaChiTietSanPham(String maChiTietSanPham);
 
+    boolean existsByMaChiTietSanPhamAndIdNot(String maChiTietSanPham, Long id);
+
     boolean existsBySanPhamIdAndMauSacIdAndKichCoId(Long idSanPham, Long idMauSac, Long idKichCo);
 
     boolean existsBySanPhamIdAndMauSacIdAndKichCoIdAndIdNot(Long idSanPham, Long idMauSac, Long idKichCo, Long id);

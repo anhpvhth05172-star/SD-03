@@ -350,6 +350,21 @@ const thucHienXepCaTuDong = async () => {
     notifyWarning('Thiếu khoảng ngày', 'Vui lòng chọn từ ngày và đến ngày')
     return
   }
+  const d1 = docNgay(autoForm.tuNgay)
+  const d2 = docNgay(autoForm.denNgay)
+  if (!d1 || !d2) {
+    notifyWarning('Ngày không hợp lệ', 'Vui lòng chọn từ ngày và đến ngày hợp lệ')
+    return
+  }
+  if (d1 > d2) {
+    notifyWarning('Khoảng ngày không hợp lệ', 'Từ ngày không được sau đến ngày')
+    return
+  }
+  const soNgay = Math.ceil((d2 - d1) / (1000 * 60 * 60 * 24)) + 1
+  if (soNgay > 60) {
+    notifyWarning('Vượt giới hạn xếp lịch', 'Khoảng thời gian xếp lịch tự động tối đa 60 ngày')
+    return
+  }
   if (autoForm.idCaLams.length === 0) {
     notifyWarning('Chưa chọn ca làm', 'Vui lòng chọn ít nhất 1 ca làm việc')
     return

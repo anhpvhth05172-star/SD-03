@@ -19,7 +19,9 @@ import SearchableSelect from '@/components/SearchableSelect.vue'
 import {
   batBuoc,
   chonBatBuoc,
-  duTuoiToiThieu,
+  chuanHoaKhoangTrang,
+  doDaiTrongKhoang,
+  duTuoiTrongKhoang,
   emailHopLe,
   isBlank,
   kiemTra,
@@ -29,7 +31,9 @@ import {
 } from '@/utils/validate'
 
 const TUOI_TOI_THIEU = 18
+const TUOI_TOI_DA = 65
 const THONG_BAO_TUOI = 'Nhân viên phải đủ 18 tuổi.'
+const THONG_BAO_TUOI_TOI_DA = 'Nhân viên không được quá 65 tuổi.'
 
 const route = useRoute()
 const router = useRouter()
@@ -459,7 +463,7 @@ const loiNgaySinh = computed(() =>
   kiemTra([
     batBuoc(form.value.ngaySinh, 'Ngày sinh'),
     khongDuocTuongLai(form.value.ngaySinh, 'Ngày sinh'),
-    duTuoiToiThieu(form.value.ngaySinh, TUOI_TOI_THIEU, THONG_BAO_TUOI),
+    duTuoiTrongKhoang(form.value.ngaySinh, TUOI_TOI_THIEU, TUOI_TOI_DA, THONG_BAO_TUOI, THONG_BAO_TUOI_TOI_DA),
   ]),
 )
 
@@ -480,7 +484,7 @@ const hienLoi = (ten, loi) => (daNopForm.value || chamTruong.value[ten] ? loi : 
 const loiTen = computed(() =>
   kiemTra([
     isBlank(form.value.tenTaiKhoan) ? 'Vui lòng nhập họ và tên' : '',
-    toiDa(form.value.tenTaiKhoan, 100, 'Họ và tên'),
+    doDaiTrongKhoang(form.value.tenTaiKhoan, 2, 100, 'Họ và tên'),
   ]),
 )
 
@@ -514,7 +518,7 @@ const loiPhuong = computed(() =>
     toiDa(form.value.phuong, 100, 'Phường/Xã'),
   ]),
 )
-const loiDiaChiCuThe = computed(() => toiDa(form.value.diaChiCuThe, 255, 'Địa chỉ cụ thể'))
+const loiDiaChiCuThe = computed(() => doDaiTrongKhoang(form.value.diaChiCuThe, 2, 255, 'Địa chỉ cụ thể'))
 
 const validate = () =>
   kiemTra([
@@ -533,7 +537,7 @@ const validate = () =>
 
 const buildPayload = () => ({
   maNhanVien: form.value.maNhanVien ? form.value.maNhanVien.trim() : null,
-  tenTaiKhoan: form.value.tenTaiKhoan.trim(),
+  tenTaiKhoan: chuanHoaKhoangTrang(form.value.tenTaiKhoan),
   matKhau: form.value.matKhau ? form.value.matKhau : null,
   email: form.value.email.trim(),
   soDienThoai: form.value.soDienThoai.trim(),

@@ -182,10 +182,14 @@ public class GiaoCaService {
         TongKetDto tongKet = toTongKet(ca);
         kiemTraHoaDonDangXuLy(id);
 
-        if (tienThucTe == null || tienThucTe < 0 || tienChi == null || tienChi < 0) {
+        if (tienThucTe == null || tienThucTe < 0) {
             throw bad("TIEN_THUC_TE", "Tiền thực tế không được âm");
         }
-        BigDecimal tienChiDec = BigDecimal.valueOf(tienChi);
+        long tienChiHopLe = tienChi != null ? tienChi : 0L;
+        if (tienChiHopLe < 0) {
+            throw bad("TIEN_CHI", "Tiền chi trong ca không được âm");
+        }
+        BigDecimal tienChiDec = BigDecimal.valueOf(tienChiHopLe);
         if (tienChiDec.compareTo(tongKet.getTienDuKien()) > 0) {
             throw bad("TIEN_CHI_VUOT_DU_KIEN", "Tiền chi trong ca không được vượt tiền mặt dự kiến");
         }
@@ -193,7 +197,8 @@ public class GiaoCaService {
         BigDecimal tienThucTeDec = BigDecimal.valueOf(tienThucTe);
         BigDecimal chenhLech = tienThucTeDec.subtract(tienDuKienSauChi);
         LocalDateTime thoiGianKet = LocalDateTime.now();
-        String lyDoChuan = chuanHoaGhiChu(lyDoLech);
+        String lyDoChuan = chuanHoaGhiChu(lyDoLech, "Lý do chênh lệch");
+        chuanHoaGhiChu(ghiChu, "Ghi chú kết ca");
         if (chenhLech.compareTo(BigDecimal.ZERO) != 0 && lyDoChuan == null) {
             throw bad("LY_DO_LECH_THIEU", "Chênh lệch khác 0, bắt buộc nhập lý do");
         }
@@ -477,13 +482,13 @@ public class GiaoCaService {
     }
 
     public static boolean trongThoiGianNhanCa(LocalTime gioHienTai, LocalTime batDau, LocalTime ketThuc) {
-        if (batDau == null || ketThuc == null) return false;
+        if (batDau == null || ketThuc == null || batDau.equals(ketThuc)) return false;
         LocalTime bdChoPhep = batDau.minusMinutes(30);
-        if (ketThuc.isAfter(batDau)) {
+        if (!bdChoPhep.isAfter(ketThuc)) {
             // Ca trong ngày (ví dụ 08:00 - 15:00 -> nhận ca từ 07:30 đến 15:00)
             return !gioHienTai.isBefore(bdChoPhep) && gioHienTai.isBefore(ketThuc);
         } else {
-            // Ca qua đêm (ví dụ 22:00 - 08:00 -> nhận ca từ 21:30 đến 08:00 hôm sau)
+            // Ca qua đêm hoặc bắt đầu trước 00:30 (ví dụ 22:00 - 08:00 -> nhận từ 21:30 đến 08:00 hôm sau)
             return !gioHienTai.isBefore(bdChoPhep) || gioHienTai.isBefore(ketThuc);
         }
     }
@@ -502,6 +507,17 @@ public class GiaoCaService {
     }
 
     private static String chuanHoaGhiChu(String ghiChu) {
-        return ghiChu == null || ghiChu.isBlank() ? null : ghiChu.trim();
+        return chuanHoaGhiChu(ghiChu, "Ghi chú");
+    }
+
+    private static String chuanHoaGhiChu(String ghiChu, String label) {
+        if (ghiChu == null || ghiChu.isBlank()) {
+            return null;
+        }
+        String trimmed = ghiChu.trim();
+        if (trimmed.length() > 255) {
+            throw bad("GHI_CHU_QUA_DAI", label + " không được vượt quá 255 ký tự");
+        }
+        return trimmed;
     }
 }
