@@ -13,13 +13,15 @@ import {
   updateEmployee,
 } from '@/api/employee'
 import { setFlash } from '@/utils/flash'
-import { datVaiTro, layNguoiDung, vaiTroHienTai } from '@/utils/session'
+import { datVaiTro, layNguoiDung } from '@/utils/session'
 import { notifyConfirm, notifyError, notifySuccess, notifyWarning } from '@/utils/notify'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 import {
   batBuoc,
   chonBatBuoc,
-  duTuoiToiThieu,
+  chuanHoaKhoangTrang,
+  doDaiTrongKhoang,
+  duTuoiTrongKhoang,
   emailHopLe,
   isBlank,
   kiemTra,
@@ -29,7 +31,9 @@ import {
 } from '@/utils/validate'
 
 const TUOI_TOI_THIEU = 18
+const TUOI_TOI_DA = 65
 const THONG_BAO_TUOI = 'Nhân viên phải đủ 18 tuổi.'
+const THONG_BAO_TUOI_TOI_DA = 'Nhân viên không được quá 65 tuổi.'
 
 const route = useRoute()
 const router = useRouter()
@@ -156,7 +160,7 @@ const onFileChange = async (e) => {
 
 const kiemTraEmailTrung = async () => {
   const em = (form.value.email || '').trim()
-  if (!em || !emailHopLe(em)) {
+  if (!em || emailHopLe(em)) {
     emailTrungLoi.value = ''
     return
   }
@@ -208,7 +212,9 @@ const playBeep = () => {
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18)
     osc.start()
     osc.stop(ctx.currentTime + 0.18)
-  } catch { }
+  } catch {
+    // Âm báo mã QR là tùy chọn trên trình duyệt không hỗ trợ Web Audio.
+  }
 }
 
 const apDungDiaChiCccd = (diaChiRaw) => {
@@ -368,7 +374,9 @@ const stopCamera = async () => {
           try {
             track.stop()
             track.enabled = false
-          } catch {}
+          } catch {
+            // Bỏ qua track đã được trình duyệt giải phóng trong lúc đóng camera.
+          }
         })
         v.srcObject = null
       }
@@ -376,7 +384,9 @@ const stopCamera = async () => {
         v.pause()
         v.removeAttribute('src')
         v.load()
-      } catch {}
+      } catch {
+        // Bỏ qua lỗi dọn video nếu phần tử đã bị tháo khỏi DOM.
+      }
     })
   } catch (err) {
     console.warn('Lỗi giải phóng media tracks:', err)
@@ -397,7 +407,9 @@ const stopCamera = async () => {
 
     try {
       html5QrCode.clear()
-    } catch {}
+    } catch {
+      // Scanner có thể đã tự dọn tài nguyên khi camera đóng.
+    }
     html5QrCode = null
   }
 
@@ -451,7 +463,7 @@ const loiNgaySinh = computed(() =>
   kiemTra([
     batBuoc(form.value.ngaySinh, 'Ngày sinh'),
     khongDuocTuongLai(form.value.ngaySinh, 'Ngày sinh'),
-    duTuoiToiThieu(form.value.ngaySinh, TUOI_TOI_THIEU, THONG_BAO_TUOI),
+    duTuoiTrongKhoang(form.value.ngaySinh, TUOI_TOI_THIEU, TUOI_TOI_DA, THONG_BAO_TUOI, THONG_BAO_TUOI_TOI_DA),
   ]),
 )
 
@@ -472,7 +484,7 @@ const hienLoi = (ten, loi) => (daNopForm.value || chamTruong.value[ten] ? loi : 
 const loiTen = computed(() =>
   kiemTra([
     isBlank(form.value.tenTaiKhoan) ? 'Vui lòng nhập họ và tên' : '',
-    toiDa(form.value.tenTaiKhoan, 100, 'Họ và tên'),
+    doDaiTrongKhoang(form.value.tenTaiKhoan, 2, 100, 'Họ và tên'),
   ]),
 )
 
@@ -506,7 +518,7 @@ const loiPhuong = computed(() =>
     toiDa(form.value.phuong, 100, 'Phường/Xã'),
   ]),
 )
-const loiDiaChiCuThe = computed(() => toiDa(form.value.diaChiCuThe, 255, 'Địa chỉ cụ thể'))
+const loiDiaChiCuThe = computed(() => doDaiTrongKhoang(form.value.diaChiCuThe, 2, 255, 'Địa chỉ cụ thể'))
 
 const validate = () =>
   kiemTra([
@@ -525,7 +537,7 @@ const validate = () =>
 
 const buildPayload = () => ({
   maNhanVien: form.value.maNhanVien ? form.value.maNhanVien.trim() : null,
-  tenTaiKhoan: form.value.tenTaiKhoan.trim(),
+  tenTaiKhoan: chuanHoaKhoangTrang(form.value.tenTaiKhoan),
   matKhau: form.value.matKhau ? form.value.matKhau : null,
   email: form.value.email.trim(),
   soDienThoai: form.value.soDienThoai.trim(),
@@ -568,7 +580,23 @@ const submit = async () => {
     const payload = buildPayload()
     let msg = ''
     if (isEdit) {
-      await updateEmployee(route.params.id, payload)
+      const capNhat = await updateEmployee(route.params.id, payload)
+      try {
+        localStorage.setItem('polyshoes_last_updated_staff', JSON.stringify({ ...capNhat, _ts: Date.now() }))
+        const rawUser = localStorage.getItem('polyshoes_user')
+        if (rawUser) {
+          const parsedUser = JSON.parse(rawUser)
+          if (Number(parsedUser?.idNhanVien) === Number(capNhat?.id) || parsedUser?.tenTaiKhoan === capNhat?.tenTaiKhoan) {
+            if (capNhat?.maVaiTro) {
+              datVaiTro(capNhat.maVaiTro)
+              parsedUser.vaiTro = capNhat.maVaiTro
+              localStorage.setItem('polyshoes_user', JSON.stringify(parsedUser))
+            }
+          }
+        }
+      } catch {
+        // Cập nhật cache cục bộ chỉ giúp các tab khác phản ánh thay đổi sớm hơn.
+      }
       msg = `Đã cập nhật thông tin nhân viên "${form.value.tenTaiKhoan}" thành công!`
       setFlash(msg)
     } else {
@@ -591,7 +619,7 @@ const submit = async () => {
       notifySuccess(msg)
     }
     setTimeout(() => {
-      router.push('/nhan-vien')
+      router.push('/quan-ly-nhan-vien')
     }, 600)
   } catch (e) {
     errorMsg.value = e.message
@@ -613,7 +641,8 @@ const napDiaGioi = async (tenTinh, tenPhuong) => {
     if (tenPhuong && !phuongXas.value.some((p) => p.ten === tenPhuong)) {
       phuongXas.value = [{ code: 'khac', ten: tenPhuong }, ...phuongXas.value]
     }
-  } catch {
+  } catch (error) {
+    console.warn('Không tải được danh sách tỉnh/phường:', error)
   } finally {
     if (myToken === yeuCauHienTai) diaGioiLoading.value = false
   }
@@ -674,7 +703,7 @@ onMounted(async () => {
 <template>
   <div class="employee-create-page">
     <div class="top-nav-bar">
-      <button class="btn-back" type="button" title="Quay lại danh sách" @click="router.push('/nhan-vien')">
+      <button class="btn-back" type="button" title="Quay lại danh sách" @click="router.push('/quan-ly-nhan-vien')">
         <i class="bi bi-arrow-left"></i>
       </button>
     </div>
@@ -855,7 +884,7 @@ onMounted(async () => {
               <span>{{ saving ? 'Đang lưu...' : isEdit ? 'Cập nhật nhân viên' : 'Tạo nhân viên' }}</span>
             </button>
 
-            <button class="btn-cancel-action" type="button" @click="router.push('/nhan-vien')">
+            <button class="btn-cancel-action" type="button" @click="router.push('/quan-ly-nhan-vien')">
               Hủy
             </button>
           </div>

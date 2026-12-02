@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { dangKy } from '@/api/auth'
-import { batBuoc, toiDa, emailHopLe, soDienThoaiHopLe } from '@/utils/validate'
+import { batBuoc, chuanHoaKhoangTrang, toiDa, emailHopLe, soDienThoaiHopLe } from '@/utils/validate'
 
 const router = useRouter()
 
@@ -19,10 +19,14 @@ const loading = ref(false)
 const submit = async () => {
   error.value = ''
   const f = form.value
+  const tenTaiKhoan = (f.tenTaiKhoan || '').trim()
   // Validate như trang thêm khách hàng (utils/validate)
   const loi = [
-    batBuoc(f.tenTaiKhoan, 'Tên tài khoản'),
-    toiDa(f.tenTaiKhoan, 100, 'Tên tài khoản'),
+    batBuoc(tenTaiKhoan, 'Tên tài khoản'),
+    toiDa(tenTaiKhoan, 100, 'Tên tài khoản'),
+    tenTaiKhoan && (tenTaiKhoan.includes('@') || /[<>\u0000-\u001F\u007F]/.test(tenTaiKhoan))
+      ? 'Tên tài khoản không được chứa @ hoặc ký tự đặc biệt'
+      : '',
     batBuoc(f.email, 'Email'),
     toiDa(f.email, 150, 'Email'),
     emailHopLe(f.email),
@@ -32,7 +36,9 @@ const submit = async () => {
     f.matKhau && (f.matKhau.length < 6 || f.matKhau.length > 127)
       ? 'Mật khẩu phải có từ 6 đến 127 ký tự'
       : '',
-    batBuoc(f.xacNhanMatKhau, 'Vui lòng xác nhận mật khẩu'),
+    !f.xacNhanMatKhau || !f.xacNhanMatKhau.trim()
+      ? 'Vui lòng nhập xác nhận mật khẩu'
+      : '',
   ].find((l) => l)
   if (loi) {
     error.value = loi
@@ -45,13 +51,13 @@ const submit = async () => {
   loading.value = true
   try {
     await dangKy({
-      tenTaiKhoan: f.tenTaiKhoan.trim(),
+      tenTaiKhoan: chuanHoaKhoangTrang(f.tenTaiKhoan),
       email: f.email.trim(),
       soDienThoai: f.soDienThoai.trim(),
       matKhau: f.matKhau,
       xacNhanMatKhau: f.xacNhanMatKhau,
     })
-    router.push('/dang-nhap')
+    router.push('/khach-hang')
   } catch (e) {
     error.value = e.message || 'Đăng ký thất bại'
   } finally {
@@ -63,13 +69,16 @@ const submit = async () => {
 <template>
   <div class="auth-screen">
     <div class="auth-card">
+      <router-link to="/trang-chu" class="auth-back-link">
+        <i class="bi bi-arrow-left me-1"></i>Quay lại cửa hàng
+      </router-link>
       <div class="auth-brand">
         <img src="/images/logo_polyshoes_final.png" alt="PolyShoes" />
       </div>
       <h1 class="auth-title">Đăng ký</h1>
       <p class="auth-sub">Tạo tài khoản khách hàng để theo dõi đơn và phiếu giảm giá</p>
 
-      <form class="auth-form" @submit.prevent="submit">
+      <form novalidate class="auth-form" @submit.prevent="submit">
         <div class="field">
           <label>Tài khoản</label>
           <input v-model="form.tenTaiKhoan" type="text" maxlength="100" placeholder="Tên tài khoản" />
@@ -100,7 +109,7 @@ const submit = async () => {
 
       <p class="auth-switch">
         Đã có tài khoản?
-        <router-link to="/dang-nhap">Đăng nhập</router-link>
+        <router-link to="/khach-hang">Đăng nhập</router-link>
       </p>
     </div>
   </div>
@@ -126,6 +135,13 @@ const submit = async () => {
 .auth-brand {
   text-align: center;
   margin-bottom: 12px;
+}
+.auth-back-link {
+  display: inline-block;
+  margin-bottom: 14px;
+  color: #b91c1c;
+  font-size: 13px;
+  text-decoration: none;
 }
 .auth-brand img {
   height: 48px;

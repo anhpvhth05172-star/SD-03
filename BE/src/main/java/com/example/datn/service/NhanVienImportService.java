@@ -127,6 +127,8 @@ public class NhanVienImportService {
         List<VaiTro> danhSachVaiTro = vaiTroRepository.findAll();
         NhanVienImportPreviewResponse preview = NhanVienImportPreviewResponse.builder().build();
         Set<String> maDaXuatHien = new HashSet<>();
+        Set<String> emailDaXuatHien = new HashSet<>();
+        Set<String> sdtDaXuatHien = new HashSet<>();
 
         for (DongPhanTich r : rows) {
             preview.setTongSoDong(preview.getTongSoDong() + 1);
@@ -135,6 +137,7 @@ public class NhanVienImportService {
                 Long idHienTai = timIdTheoMa(r, maDaXuatHien);
                 NhanVienRequest req = taoRequest(r, idHienTai, danhSachVaiTro);
                 nhanVienService.kiemTraHopLe(req, idHienTai);
+                kiemTraTrungTrongTep(req, emailDaXuatHien, sdtDaXuatHien);
                 dong.setHanhDong(idHienTai != null ? HANH_DONG_CAP_NHAT : HANH_DONG_THEM);
             } catch (IllegalArgumentException ex) {
                 dong.setLyDoLoi(ex.getMessage());
@@ -165,15 +168,14 @@ public class NhanVienImportService {
         List<VaiTro> danhSachVaiTro = vaiTroRepository.findAll();
         NhanVienImportKetQuaResponse result = NhanVienImportKetQuaResponse.builder().build();
         Set<String> maDaXuatHien = new HashSet<>();
+        Set<String> emailDaXuatHien = new HashSet<>();
         Set<String> sdtDaXuatHien = new HashSet<>();
 
         for (DongPhanTich r : rows) {
             try {
                 Long idHienTai = timIdTheoMa(r, maDaXuatHien);
                 NhanVienRequest req = taoRequest(r, idHienTai, danhSachVaiTro);
-                if (!isBlank(req.getSoDienThoai()) && !sdtDaXuatHien.add(req.getSoDienThoai().trim())) {
-                    throw new IllegalArgumentException("Số điện thoại đã được sử dụng");
-                }
+                kiemTraTrungTrongTep(req, emailDaXuatHien, sdtDaXuatHien);
                 if (idHienTai != null) {
                     nhanVienService.update(idHienTai, req);
                     result.setCapNhatThanhCong(result.getCapNhatThanhCong() + 1);
@@ -189,6 +191,17 @@ public class NhanVienImportService {
             }
         }
         return result;
+    }
+
+    private static void kiemTraTrungTrongTep(
+        NhanVienRequest req, Set<String> emailDaXuatHien, Set<String> sdtDaXuatHien
+    ) {
+        if (!isBlank(req.getEmail()) && !emailDaXuatHien.add(req.getEmail().trim().toLowerCase())) {
+            throw new IllegalArgumentException("Email đã bị lặp lại trong tệp");
+        }
+        if (!isBlank(req.getSoDienThoai()) && !sdtDaXuatHien.add(req.getSoDienThoai().trim())) {
+            throw new IllegalArgumentException("Số điện thoại đã được sử dụng");
+        }
     }
 
     /**

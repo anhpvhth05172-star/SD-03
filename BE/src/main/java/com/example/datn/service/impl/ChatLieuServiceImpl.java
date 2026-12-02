@@ -39,19 +39,21 @@ public class ChatLieuServiceImpl implements ChatLieuService {
     @Override
     @Transactional
     public AttributeResponse create(AttributeRequest request) {
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Chất liệu");
         if (chatLieuRepository.existsByTenChatLieuIgnoreCase(name)) {
             throw new DuplicateRecordException("Tên Chất liệu '" + name + "' đã tồn tại trong hệ thống!");
         }
 
-        String ma = request.getMa();
-        if (ma == null || ma.trim().isEmpty()) {
-            ma = String.format("CL%03d", chatLieuRepository.count() + 1);
-        } else {
-            ma = ma.trim().toUpperCase();
-        }
+        String ma = ThuocTinhValidator.resolveCode(
+                request.getMa(),
+                "CL",
+                chatLieuRepository.count() + 1,
+                chatLieuRepository::existsByMaChatLieuIgnoreCase,
+                "Chất liệu"
+        );
+        String moTa = ThuocTinhValidator.normalizeDescription(request.getMoTa());
 
-        ChatLieu entity = new ChatLieu(null, ma, name, request.getMoTa() != null ? request.getMoTa().trim() : "", request.getTrangThai() != null ? request.getTrangThai() : true);
+        ChatLieu entity = new ChatLieu(null, ma, name, moTa, request.getTrangThai() != null ? request.getTrangThai() : true);
         ChatLieu saved = chatLieuRepository.save(entity);
         return toResponse(saved);
     }
@@ -60,15 +62,25 @@ public class ChatLieuServiceImpl implements ChatLieuService {
     @Transactional
     public AttributeResponse update(Long id, AttributeRequest request) {
         ChatLieu entity = findById(id);
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 100, "Chất liệu");
 
         if (chatLieuRepository.existsByTenChatLieuIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateRecordException("Tên Chất liệu '" + name + "' đã tồn tại ở bản ghi khác!");
         }
+        if (request.getMa() != null && !request.getMa().trim().isEmpty()) {
+            String maMoi = request.getMa().trim().toUpperCase();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã Chất liệu không được vượt quá 50 ký tự!");
+            }
+            if (chatLieuRepository.existsByMaChatLieuIgnoreCaseAndIdNot(maMoi, id)) {
+                throw new DuplicateRecordException("Mã Chất liệu '" + maMoi + "' đã tồn tại ở bản ghi khác!");
+            }
+            entity.setMaChatLieu(maMoi);
+        }
 
         entity.setTenChatLieu(name);
         if (request.getMoTa() != null) {
-            entity.setMoTa(request.getMoTa().trim());
+            entity.setMoTa(ThuocTinhValidator.normalizeDescription(request.getMoTa()));
         }
         if (request.getTrangThai() != null) {
             entity.setTrangThai(request.getTrangThai());

@@ -8,6 +8,7 @@ import com.example.datn.exception.ResourceNotFoundException;
 import com.example.datn.repository.KichCoRepository;
 import com.example.datn.service.KichCoService;
 import java.util.List;
+import java.math.BigDecimal;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -36,19 +37,24 @@ public class KichCoServiceImpl implements KichCoService {
         return toResponse(item);
     }
 
-    private void validateKichCoName(String name) {
+    private String validateKichCoName(String name) {
         if (name == null || name.trim().isEmpty()) {
             throw new IllegalArgumentException("Kích cỡ không được để trống!");
         }
         String trimmed = name.trim().replace(",", ".");
         if (!trimmed.matches("^\\d+(\\.\\d+)?$")) {
-            throw new IllegalArgumentException("Kích cỡ giày phải là số (ví dụ: 38, 39, 40, 40.5, 41), không được nhập chữ!");
+            throw new IllegalArgumentException("Kích cỡ giày phải là số dương (có thể dùng phần thập phân).");
         }
         try {
-            double val = Double.parseDouble(trimmed);
-            if (val < 10 || val > 60) {
-                throw new IllegalArgumentException("Kích cỡ giày phải là số hợp lệ từ 10 đến 60!");
+            BigDecimal val = new BigDecimal(trimmed);
+            if (val.compareTo(BigDecimal.valueOf(10)) < 0 || val.compareTo(BigDecimal.valueOf(60)) > 0) {
+                throw new IllegalArgumentException("Kích cỡ giày phải nằm trong khoảng từ 10 đến 60.");
             }
+            String formatted = val.stripTrailingZeros().toPlainString();
+            if (formatted.length() > 50) {
+                throw new IllegalArgumentException("Tên Kích cỡ không được vượt quá 50 ký tự!");
+            }
+            return formatted;
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("Kích cỡ giày không hợp lệ!");
         }
@@ -57,21 +63,22 @@ public class KichCoServiceImpl implements KichCoService {
     @Override
     @Transactional
     public AttributeResponse create(AttributeRequest request) {
-        String name = request.getTen().trim();
-        validateKichCoName(name);
+        String name = validateKichCoName(request != null ? request.getTen() : null);
 
         if (kichCoRepository.existsByTenKichCoIgnoreCase(name)) {
             throw new DuplicateRecordException("Tên Kích cỡ '" + name + "' đã tồn tại trong hệ thống!");
         }
 
-        String ma = request.getMa();
-        if (ma == null || ma.trim().isEmpty()) {
-            ma = String.format("KC%03d", kichCoRepository.count() + 1);
-        } else {
-            ma = ma.trim().toUpperCase();
-        }
+        String ma = ThuocTinhValidator.resolveCode(
+                request.getMa(),
+                "KC",
+                kichCoRepository.count() + 1,
+                kichCoRepository::existsByMaKichCoIgnoreCase,
+                "Kích cỡ"
+        );
+        String moTa = ThuocTinhValidator.normalizeDescription(request.getMoTa());
 
-        KichCo entity = new KichCo(null, ma, name, request.getMoTa() != null ? request.getMoTa().trim() : "", request.getTrangThai() != null ? request.getTrangThai() : true);
+        KichCo entity = new KichCo(null, ma, name, moTa, request.getTrangThai() != null ? request.getTrangThai() : true);
         KichCo saved = kichCoRepository.save(entity);
         return toResponse(saved);
     }
@@ -80,16 +87,25 @@ public class KichCoServiceImpl implements KichCoService {
     @Transactional
     public AttributeResponse update(Long id, AttributeRequest request) {
         KichCo entity = findById(id);
-        String name = request.getTen().trim();
-        validateKichCoName(name);
+        String name = validateKichCoName(request != null ? request.getTen() : null);
 
         if (kichCoRepository.existsByTenKichCoIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateRecordException("Tên Kích cỡ '" + name + "' đã tồn tại ở bản ghi khác!");
         }
+        if (request.getMa() != null && !request.getMa().trim().isEmpty()) {
+            String maMoi = request.getMa().trim().toUpperCase();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã Kích cỡ không được vượt quá 50 ký tự!");
+            }
+            if (kichCoRepository.existsByMaKichCoIgnoreCaseAndIdNot(maMoi, id)) {
+                throw new DuplicateRecordException("Mã Kích cỡ '" + maMoi + "' đã tồn tại ở bản ghi khác!");
+            }
+            entity.setMaKichCo(maMoi);
+        }
 
         entity.setTenKichCo(name);
         if (request.getMoTa() != null) {
-            entity.setMoTa(request.getMoTa().trim());
+            entity.setMoTa(ThuocTinhValidator.normalizeDescription(request.getMoTa()));
         }
         if (request.getTrangThai() != null) {
             entity.setTrangThai(request.getTrangThai());

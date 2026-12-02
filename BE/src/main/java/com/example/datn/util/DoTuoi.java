@@ -36,6 +36,20 @@ public final class DoTuoi {
      * Trả về thông báo lỗi, hoặc null nếu hợp lệ.
      */
     public static String kiemTra(LocalDate ngaySinh, int tuoiToiThieu, String thongBao) {
+        return kiemTra(ngaySinh, tuoiToiThieu, Integer.MAX_VALUE, thongBao, null);
+    }
+
+    /**
+     * Kiểm tra ngày sinh theo khoảng tuổi [{@code tuoiToiThieu}, {@code tuoiToiDa}].
+     * Trả về thông báo lỗi, hoặc null nếu hợp lệ.
+     */
+    public static String kiemTra(
+        LocalDate ngaySinh,
+        int tuoiToiThieu,
+        int tuoiToiDa,
+        String thongBaoToiThieu,
+        String thongBaoToiDa
+    ) {
         if (ngaySinh == null) {
             return null;
         }
@@ -43,6 +57,13 @@ public final class DoTuoi {
         if (ngaySinh.isAfter(homNay)) {
             return "Ngày sinh không được ở tương lai";
         }
-        return duTuoi(ngaySinh, tuoiToiThieu, homNay) ? null : thongBao;
+        int tuoi = tinhTuoi(ngaySinh, homNay);
+        if (tuoi < tuoiToiThieu) {
+            return thongBaoToiThieu;
+        }
+        if (tuoi > tuoiToiDa) {
+            return thongBaoToiDa;
+        }
+        return null;
     }
 }

@@ -31,6 +31,7 @@ const form = reactive({
   percent: null,
   startDate: "",
   endDate: "",
+  trangThai: true,
   productIds: [], // id biến thể (san_pham_chi_tiet)
 });
 
@@ -132,7 +133,10 @@ watch([selectedProductIds, () => form.productIds], () => touch("productIds"), {
 const errors = computed(() => {
   const e = {};
 
-  if (!form.name) e.name = "Vui lòng nhập tên đợt giảm giá.";
+  const tenDot = (form.name || "").trim().replace(/\s+/g, " ");
+  if (!tenDot) e.name = "Vui lòng nhập tên đợt giảm giá.";
+  else if (tenDot.length < 2 || tenDot.length > 200)
+    e.name = "Tên đợt phải từ 2 đến 200 ký tự.";
 
   if (form.percent === null || form.percent === "")
     e.percent = "Vui lòng nhập mức giảm (%).";
@@ -151,8 +155,8 @@ const errors = computed(() => {
   if (!form.endDate) e.endDate = "Vui lòng chọn ngày kết thúc.";
   else if (form.endDate < nowStr.value)
     e.endDate = "Ngày kết thúc không được ở trong quá khứ.";
-  else if (form.startDate && form.endDate < form.startDate)
-    e.endDate = "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.";
+  else if (form.startDate && form.endDate <= form.startDate)
+    e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
 
   if (selectedProductIds.value.length === 0)
     e.productIds = "Vui lòng chọn ít nhất 1 sản phẩm.";
@@ -215,7 +219,7 @@ const loadProducts = async () => {
       icon: "error",
       title: "Không tải được danh sách sản phẩm",
       text: e.response?.data?.message || "Không kết nối được máy chủ",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
   } finally {
     loadingProducts.value = false;
@@ -235,7 +239,7 @@ const loadDetail = async () => {
     Swal.fire({
       icon: "error",
       title: "Không tìm thấy đợt giảm giá",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
     router.push(LIST_PATH);
     return;
@@ -251,6 +255,7 @@ const loadDetail = async () => {
     form.percent = data.phanTramGiam ?? null;
     form.startDate = toDatetimeLocal(data.ngayBatDau);
     form.endDate = toDatetimeLocal(data.ngayKetThuc);
+    form.trangThai = data.trangThai ?? true;
     originalStartDate.value = form.startDate;
 
     // Backend trả về mảng sanPhams (các biến thể đã chọn)
@@ -270,7 +275,7 @@ const loadDetail = async () => {
       icon: "error",
       title: "Không tải được thông tin đợt giảm giá",
       text: e.response?.data?.message || "Không kết nối được máy chủ",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
     router.push(LIST_PATH);
   } finally {
@@ -409,11 +414,11 @@ const submit = async () => {
   const data = {
     id: form.id,
     maDotGiamGia: form.code,
-    tenDotGiamGia: form.name,
+    tenDotGiamGia: (form.name || "").trim().replace(/\s+/g, " "),
     phanTramGiam: form.percent,
     ngayBatDau: toLocalDateTime(form.startDate),
     ngayKetThuc: toLocalDateTime(form.endDate),
-    trangThai: true,
+    trangThai: form.trangThai,
     moTa: null,
     danhSachSanPhamChiTietId: form.productIds,
   };
@@ -421,6 +426,13 @@ const submit = async () => {
   saving.value = true;
   try {
     await axios.put(baseAPI + `admin/dot-giam-gia/update/${form.id}`, data);
+    try {
+      localStorage.setItem('polyshoes_pos_sync_signal', String(Date.now()));
+      localStorage.setItem('polyshoes_discount_updated', String(Date.now()));
+      window.dispatchEvent(new CustomEvent('polyshoes:discount-changed'));
+    } catch {
+      // Đồng bộ liên tab không khả dụng trong một số môi trường trình duyệt.
+    }
 
     await Swal.fire({
       icon: "success",
@@ -434,7 +446,7 @@ const submit = async () => {
       icon: "error",
       title: "Cập nhật thất bại",
       text: e.response?.data?.message || "Không kết nối được máy chủ",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
   } finally {
     saving.value = false;
@@ -894,11 +906,11 @@ const submit = async () => {
 }
 
 .dg-screen {
-  --red: #cc0000;
-  --red-soft: #fdecec;
-  --line: #e5e7eb;
-  --ink: #111827;
-  --muted: #6b7280;
+  --red: #dc2626;
+  --red-soft: #fef2f2;
+  --line: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #64748b;
   padding: 0.5rem 0.75rem 2rem;
   color: var(--ink);
 }
@@ -1119,16 +1131,16 @@ const submit = async () => {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  font-size: 0.92rem;
+  font-size: 0.84rem;
 }
 .dg-table-wide {
-  min-width: 1100px;
+  min-width: 880px;
 }
 .dg-table th {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 0.8rem 0.75rem;
+  padding: 0.65rem 0.45rem;
   background: #fff;
   border-bottom: 1px solid var(--line);
   text-align: center;
@@ -1138,7 +1150,7 @@ const submit = async () => {
   text-overflow: ellipsis;
 }
 .dg-table td {
-  padding: 0.7rem 0.75rem;
+  padding: 0.65rem 0.45rem;
   border-bottom: 1px solid #f1f2f4;
   text-align: center;
   vertical-align: middle;

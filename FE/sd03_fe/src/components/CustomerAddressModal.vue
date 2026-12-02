@@ -17,6 +17,7 @@ const saving = ref(false)
 const errorMsg = ref('')
 const showForm = ref(false)
 const editingId = ref(null)
+const editingWasDefault = ref(false)
 
 const tinhThanhs = ref([])
 const phuongXas = ref([])
@@ -107,6 +108,7 @@ const chonTinh = async (tenTinh) => {
 
 const moForm = (d = null) => {
   editingId.value = d ? d.id : null
+  editingWasDefault.value = !!(d && d.macDinh)
   form.value = d
     ? {
         tenDiaChi: d.tenChiChi || '',
@@ -124,12 +126,14 @@ const moForm = (d = null) => {
 const huyForm = () => {
   showForm.value = false
   editingId.value = null
+  editingWasDefault.value = false
   errorMsg.value = ''
 }
 
 const validate = () =>
   kiemTra([
     batBuoc(form.value.diaChiCuThe, 'Địa chỉ cụ thể'),
+    form.value.diaChiCuThe && form.value.diaChiCuThe.trim().length < 2 ? 'Địa chỉ cụ thể phải có ít nhất 2 ký tự' : '',
     toiDa(form.value.tenDiaChi, 100, 'Tên địa chỉ'),
     toiDa(form.value.tinhThanhPho, 100, 'Tỉnh/Thành phố'),
     toiDa(form.value.phuong, 100, 'Phường/Xã'),
@@ -254,8 +258,8 @@ onMounted(() => {
           <textarea v-model="form.diaChiCuThe" maxlength="255" rows="2" placeholder="Số nhà, đường..."></textarea>
         </div>
         <label class="check-line">
-          <input v-model="form.macDinh" type="checkbox" />
-          Đặt làm địa chỉ mặc định
+          <input v-model="form.macDinh" type="checkbox" :disabled="editingWasDefault" />
+          Đặt làm địa chỉ mặc định{{ editingWasDefault ? ' (đang là địa chỉ mặc định)' : '' }}
         </label>
         <div class="addr-actions">
           <button class="btn-primary" type="button" :disabled="saving" @click="luu">
@@ -370,7 +374,7 @@ onMounted(() => {
 }
 
 .addr-form {
-  border: 1px solid #ececef;
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
   padding: 14px;
   display: flex;
@@ -503,7 +507,7 @@ onMounted(() => {
 }
 
 .addr-item {
-  border: 1px solid #ececef;
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
   padding: 12px 14px;
   display: flex;

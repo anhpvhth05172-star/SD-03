@@ -5,6 +5,8 @@ export const batBuoc = (v, label) => (isBlank(v) ? `${label} không được đ�
 export const toiDa = (v, max, label) =>
   !isBlank(v) && String(v).trim().length > max ? `${label} không được vượt quá ${max} ký tự` : ''
 
+export const chuanHoaKhoangTrang = (v) => (v === null || v === undefined ? '' : String(v).trim().replace(/\s+/g, ' '))
+
 export const emailHopLe = (v) => {
   if (isBlank(v)) return ''
   return /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(String(v).trim()) ? '' : 'Email không hợp lệ'
@@ -12,9 +14,17 @@ export const emailHopLe = (v) => {
 
 export const soDienThoaiHopLe = (v) => {
   if (isBlank(v)) return ''
-  return /^0\d{9}$/.test(String(v))
+  return /^0[35789]\d{8}$/.test(String(v).trim())
     ? ''
-    : 'Số điện thoại phải bắt đầu bằng số 0 và gồm đúng 10 chữ số'
+    : 'Số điện thoại phải bắt đầu bằng số 0 (03, 05, 07, 08, 09) và gồm đúng 10 chữ số'
+}
+
+export const doDaiTrongKhoang = (v, min, max, label) => {
+  if (isBlank(v)) return ''
+  const s = chuanHoaKhoangTrang(v)
+  if (s.length < min) return `${label} phải có ít nhất ${min} ký tự`
+  if (s.length > max) return `${label} không được vượt quá ${max} ký tự`
+  return ''
 }
 
 /** Phân tích ngày theo định dạng YYYY-MM-DD (hoặc Date hợp lệ); trả về null nếu không hợp lệ. */
@@ -68,6 +78,26 @@ export const duTuoiToiThieu = (ngaySinh, tuoiToiThieu, thongBao, homNay = new Da
   if (d > dauNgay) return 'Ngày sinh không được ở tương lai'
   const tuoi = tinhTuoi(ngaySinh, dauNgay)
   return tuoi !== null && tuoi >= tuoiToiThieu ? '' : thongBao
+}
+
+export const duTuoiTrongKhoang = (
+  ngaySinh,
+  tuoiToiThieu,
+  tuoiToiDa,
+  tbToiThieu,
+  tbToiDa,
+  homNay = new Date(),
+) => {
+  if (isBlank(ngaySinh)) return ''
+  const d = parseNgay(ngaySinh)
+  if (!d) return 'Ngày sinh không hợp lệ'
+  const dauNgay = new Date(homNay.getFullYear(), homNay.getMonth(), homNay.getDate())
+  if (d > dauNgay) return 'Ngày sinh không được ở tương lai'
+  const tuoi = tinhTuoi(ngaySinh, dauNgay)
+  if (tuoi === null) return 'Ngày sinh không hợp lệ'
+  if (tuoi < tuoiToiThieu) return tbToiThieu
+  if (tuoi > tuoiToiDa) return tbToiDa
+  return ''
 }
 
 export const khongDuocTuongLai = (v, label) => {

@@ -108,17 +108,20 @@ public class DotGiamGiaServiceFinal {
         if (spcts.size() != ids.size()) {
             throw bad("Có sản phẩm không tồn tại");
         }
+        if (spcts.stream().anyMatch(s -> Boolean.FALSE.equals(s.getTrangThai()))) {
+            throw bad("Có biến thể sản phẩm đã ngừng bán, không thể áp dụng đợt giảm giá");
+        }
 
         // Cho phép 1 biến thể thuộc nhiều đợt cùng lúc: khi tính giá sẽ lấy max %.
 
         DotGiamGia d = new DotGiamGia();
         d.setMaDotGiamGia(r.getMaDotGiamGia().trim());
-        d.setTenDotGiamGia(r.getTenDotGiamGia().trim());
+        d.setTenDotGiamGia(chuanHoaKhoangTrang(r.getTenDotGiamGia()));
         d.setPhanTramGiam(r.getPhanTramGiam());
         d.setNgayBatDau(r.getNgayBatDau());
         d.setNgayKetThuc(r.getNgayKetThuc());
         d.setTrangThai(r.getTrangThai() == null || r.getTrangThai());
-        d.setMoTa(r.getMoTa());
+        d.setMoTa(r.getMoTa() == null ? null : r.getMoTa().trim());
         d = dotRepo.save(d);
 
         final DotGiamGia dot = d;
@@ -135,19 +138,28 @@ public class DotGiamGiaServiceFinal {
     }
 
     private void validate(DotGiamGiaRequest r, Long excludeId) {
+        if (r == null) throw bad("Thiếu thông tin đợt giảm giá");
         if (r.getMaDotGiamGia() == null || r.getMaDotGiamGia().isBlank())
             throw bad("Vui lòng nhập mã đợt");
-        if (r.getTenDotGiamGia() == null || r.getTenDotGiamGia().isBlank())
-            throw bad("Vui lòng nhập tên đợt");
-
         String ma = r.getMaDotGiamGia().trim();
+        if (!ma.matches("^[A-Za-z0-9_-]{3,50}$"))
+            throw bad("Mã đợt phải từ 3 đến 50 ký tự (chữ, số, -, _)");
+
+        String ten = chuanHoaKhoangTrang(r.getTenDotGiamGia());
+        if (ten.isEmpty())
+            throw bad("Vui lòng nhập tên đợt");
+        if (ten.length() < 2 || ten.length() > 200)
+            throw bad("Tên đợt phải từ 2 đến 200 ký tự");
+        if (r.getMoTa() != null && r.getMoTa().length() > 500)
+            throw bad("Mô tả tối đa 500 ký tự");
+
         boolean trung = (excludeId == null)
                 ? dotRepo.existsByMaDotGiamGia(ma)
                 : dotRepo.existsByMaDotGiamGiaAndIdNot(ma, excludeId);
         if (trung) throw bad("Mã đợt đã tồn tại");
 
         if (r.getPhanTramGiam() == null
-                || r.getPhanTramGiam().signum() <= 0
+                || r.getPhanTramGiam().compareTo(BigDecimal.ONE) < 0
                 || r.getPhanTramGiam().compareTo(BigDecimal.valueOf(100)) > 0)
             throw bad("Phần trăm giảm phải từ 1 đến 100");
 
@@ -155,9 +167,24 @@ public class DotGiamGiaServiceFinal {
             throw bad("Vui lòng chọn ngày bắt đầu và ngày kết thúc");
         if (!r.getNgayKetThuc().isAfter(r.getNgayBatDau()))
             throw bad("Ngày kết thúc phải sau ngày bắt đầu");
+        LocalDateTime now = LocalDateTime.now();
+        if (excludeId == null) {
+            if (r.getNgayBatDau().isBefore(now.minusMinutes(1))) {
+                throw bad("Ngày bắt đầu không được ở trong quá khứ");
+            }
+            if (!r.getNgayKetThuc().isAfter(now)) {
+                throw bad("Ngày kết thúc phải sau thời điểm hiện tại");
+            }
+        }
 
         if (r.getDanhSachSanPhamChiTietId() == null || r.getDanhSachSanPhamChiTietId().isEmpty())
             throw bad("Vui lòng chọn ít nhất 1 sản phẩm");
+        if (r.getDanhSachSanPhamChiTietId().stream().anyMatch(id -> id == null || id <= 0))
+            throw bad("Danh sách biến thể chứa mã không hợp lệ");
+    }
+
+    private static String chuanHoaKhoangTrang(String s) {
+        return s == null ? "" : s.trim().replaceAll("\\s+", " ");
     }
 
     private ResponseStatusException bad(String msg) {
@@ -238,18 +265,29 @@ public class DotGiamGiaServiceFinal {
 
         validate(r, id);
 
+        boolean trangThaiMoi = r.getTrangThai() != null ? r.getTrangThai() : Boolean.TRUE.equals(d.getTrangThai());
+        if (trangThaiMoi && r.getNgayKetThuc().isBefore(LocalDateTime.now())) {
+            throw bad("Đợt giảm giá đã kết thúc, không thể bật lại");
+        }
+        if (!r.getNgayBatDau().equals(d.getNgayBatDau()) && r.getNgayBatDau().isBefore(LocalDateTime.now().minusMinutes(1))) {
+            throw bad("Ngày bắt đầu mới không được ở trong quá khứ");
+        }
+
         Set<Long> newIds = Set.copyOf(r.getDanhSachSanPhamChiTietId());
         List<SanPhamChiTiet> spcts = spctRepo.findAllById(newIds);
         if (spcts.size() != newIds.size()) {
             throw bad("Có sản phẩm không tồn tại");
         }
+        if (spcts.stream().anyMatch(s -> Boolean.FALSE.equals(s.getTrangThai()))) {
+            throw bad("Có biến thể sản phẩm đã ngừng bán, không thể áp dụng đợt giảm giá");
+        }
 
         d.setMaDotGiamGia(r.getMaDotGiamGia().trim());
-        d.setTenDotGiamGia(r.getTenDotGiamGia().trim());
+        d.setTenDotGiamGia(chuanHoaKhoangTrang(r.getTenDotGiamGia()));
         d.setPhanTramGiam(r.getPhanTramGiam());
         d.setNgayBatDau(r.getNgayBatDau());
         d.setNgayKetThuc(r.getNgayKetThuc());
-        d.setMoTa(r.getMoTa());
+        d.setMoTa(r.getMoTa() == null ? null : r.getMoTa().trim());
         if (r.getTrangThai() != null) d.setTrangThai(r.getTrangThai());
         dotRepo.save(d);
 

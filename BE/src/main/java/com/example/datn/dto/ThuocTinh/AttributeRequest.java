@@ -15,6 +15,7 @@ import lombok.Setter;
 @Builder
 public class AttributeRequest {
 
+    @Size(max = 50, message = "Mã không được vượt quá 50 ký tự")
     private String ma;
 
     @NotBlank(message = "Tên thuộc tính không được để trống")

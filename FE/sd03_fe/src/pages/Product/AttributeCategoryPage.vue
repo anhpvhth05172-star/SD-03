@@ -28,9 +28,7 @@ const slugToIdMap = {
   'kieu-dang': 'kieu_dang',
   'loai-giay': 'loai_giay',
   'kich-co': 'kich_co',
-  'mau-sac': 'mau_sac',
-  'than-giay': 'than_giay',
-  'de-giay': 'de_giay'
+  'mau-sac': 'mau_sac'
 }
 
 const getTabFromRoute = () => {
@@ -38,7 +36,7 @@ const getTabFromRoute = () => {
   if (param && slugToIdMap[param]) {
     return slugToIdMap[param]
   }
-  if (param && attributesData[param]) {
+  if (param && Object.values(slugToIdMap).includes(param)) {
     return param
   }
   return 'thuong_hieu'
@@ -53,9 +51,7 @@ const tabs = [
   { id: 'kieu_dang', label: 'Kiểu dáng', codePrefix: 'KD', placeholder: 'Ví dụ: Cổ thấp (Low-top), Cổ cao...' },
   { id: 'loai_giay', label: 'Loại giày', codePrefix: 'LG', placeholder: 'Ví dụ: Giày chạy bộ, Giày bóng rổ...' },
   { id: 'kich_co', label: 'Kích cỡ', codePrefix: 'KC', placeholder: 'Ví dụ: 39, 40, 40.5, 41, 42...' },
-  { id: 'mau_sac', label: 'Màu sắc', codePrefix: 'MS', placeholder: 'Ví dụ: Trắng đỏ, Đen tuyền, Xanh navy...' },
-  { id: 'than_giay', label: 'Thân giày', codePrefix: 'TG', placeholder: 'Ví dụ: Lưới thoáng khí Mesh...' },
-  { id: 'de_giay', label: 'Đế giày', codePrefix: 'DG', placeholder: 'Ví dụ: Đệm EVA, Zoom Air, Cao su đúc...' }
+  { id: 'mau_sac', label: 'Màu sắc', codePrefix: 'MS', placeholder: 'Ví dụ: Trắng đỏ, Đen tuyền, Xanh navy...' }
 ]
 
 const attributesData = reactive({
@@ -65,9 +61,7 @@ const attributesData = reactive({
   kieu_dang: [],
   loai_giay: [],
   kich_co: [],
-  mau_sac: [],
-  than_giay: [],
-  de_giay: []
+  mau_sac: []
 })
 
 const isLoading = ref(false)
@@ -262,21 +256,30 @@ const isSubmitting = ref(false)
 
 const saveAttributeDirectly = async () => {
   formError.value = ''
-  const tenTrimmed = (modalForm.ten || '').trim()
+  const category = activeTab.value
+  const tenTrimmed = (modalForm.ten || '').trim().replace(/\s+/g, ' ')
   if (!tenTrimmed) {
     formError.value = 'Vui lòng nhập tên thuộc tính!'
     return
   }
-  if (activeTab.value === 'mau_sac' && modalForm.mo_ta && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(modalForm.mo_ta.trim())) {
-    formError.value = 'Mã màu phải đúng định dạng HEX, ví dụ #d92d20.'
+  const maxTenLen = category === 'thuong_hieu' ? 150 : category === 'kich_co' ? 50 : 100
+  if (tenTrimmed.length > maxTenLen) {
+    formError.value = `Tên ${activeTabInfo.value.label} tối đa ${maxTenLen} ký tự.`
     return
   }
-  if (tenTrimmed.length > 150 || (modalForm.mo_ta || '').trim().length > 500) {
-    formError.value = 'Tên tối đa 150 ký tự và mô tả tối đa 500 ký tự.'
+  if (/[<>\u0000-\u001F\u007F]/.test(tenTrimmed) || !/[\p{L}\p{N}]/u.test(tenTrimmed)) {
+    formError.value = 'Tên thuộc tính không hợp lệ (không được chỉ chứa ký tự đặc biệt)!'
+    return
+  }
+  if (category === 'mau_sac' && modalForm.mo_ta && !/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(modalForm.mo_ta.trim())) {
+    formError.value = 'Mã màu phải đúng định dạng HEX, ví dụ #dc2626.'
+    return
+  }
+  if ((modalForm.mo_ta || '').trim().length > 500) {
+    formError.value = 'Mô tả tối đa 500 ký tự.'
     return
   }
 
-  const category = activeTab.value
   const isEdit = isEditing.value
   const label = activeTabInfo.value.label
   const currentId = editingId.value
@@ -288,8 +291,8 @@ const saveAttributeDirectly = async () => {
       return
     }
     const num = Number(formatted)
-    if (isNaN(num) || num < 10 || num > 60) {
-      formError.value = 'Kích cỡ giày phải là số hợp lệ từ 10 đến 60!'
+    if (!Number.isFinite(num) || num < 10 || num > 60) {
+      formError.value = 'Kích cỡ giày phải nằm trong khoảng từ 10 đến 60.'
       return
     }
   }
@@ -322,7 +325,8 @@ const saveAttributeDirectly = async () => {
       await fetchAttributes(category)
     } else {
       const errData = await res.json().catch(() => ({}))
-      const msg = errData.message || (isEdit ? 'Cập nhật thất bại!' : 'Thêm mới thất bại!')
+      const fieldErrs = errData?.errors && typeof errData.errors === 'object' ? Object.values(errData.errors).filter(Boolean).join('; ') : ''
+      const msg = fieldErrs || errData.message || (isEdit ? 'Cập nhật thất bại!' : 'Thêm mới thất bại!')
       formError.value = msg
       showToast(msg, 'warning')
     }
@@ -465,8 +469,8 @@ const executeDeleteFast = async (item) => {
             <tr>
               <th width="60" class="text-center">STT</th>
               <th width="150" class="text-center">MÃ THUỘC TÍNH</th>
-              <th width="240">TÊN {{ activeTabInfo.label.toUpperCase() }}</th>
-              <th>MÔ TẢ / GIÁ TRỊ</th>
+              <th width="240" class="text-center">TÊN {{ activeTabInfo.label.toUpperCase() }}</th>
+              <th class="text-center">MÔ TẢ / GIÁ TRỊ</th>
               <th width="170" class="text-center">TRẠNG THÁI</th>
               <th width="120" class="text-center">THAO TÁC</th>
             </tr>
@@ -477,12 +481,12 @@ const executeDeleteFast = async (item) => {
               <td class="text-center code-plain-text">
                 {{ (item.ma || (activeTabInfo.codePrefix + String(item.id).padStart(3, '0'))).toUpperCase() }}
               </td>
-              <td>
+              <td class="text-center">
                 <div class="name-col">
                   <span class="name-main">{{ activeTab === 'kich_co' ? `Size ${item.ten}` : item.ten }}</span>
                 </div>
               </td>
-              <td>
+              <td class="text-center">
                 <div v-if="activeTab === 'mau_sac'" class="color-preview-cell" @click="copyHex(item.mo_ta)"
                   title="Click để sao chép mã màu">
                   <span class="color-circle"
@@ -528,8 +532,8 @@ const executeDeleteFast = async (item) => {
         </table>
       </div>
 
+      <div v-if="totalPages > 1" class="table-card-foot">
       <PaginationBar
-        v-if="currentTabItems.length > 0"
         :page="currentPage - 1"
         :total-pages="totalPages"
         :total-elements="currentTabItems.length"
@@ -541,6 +545,7 @@ const executeDeleteFast = async (item) => {
         @change="(p) => { currentPage = p + 1 }"
         @size-change="(s) => { pageSize = s; currentPage = 1 }"
       />
+      </div>
     </div>
 
     <transition name="fade">
@@ -572,7 +577,7 @@ const executeDeleteFast = async (item) => {
               <label class="form-lbl">Mã màu HEX đại diện</label>
               <div class="color-input-row">
                 <input v-model="modalForm.mo_ta" type="color" class="color-picker-box" />
-                <input v-model="modalForm.mo_ta" type="text" class="form-inp" placeholder="#HEX (vd: #D92D20)"
+                <input v-model="modalForm.mo_ta" type="text" class="form-inp" placeholder="#HEX (vd: #DC2626)"
                   @input="modalForm.mo_ta = modalForm.mo_ta ? modalForm.mo_ta.toUpperCase() : ''" />
               </div>
             </div>

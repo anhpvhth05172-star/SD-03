@@ -33,8 +33,13 @@ public class SanPhamRequest {
     @NotNull(message = "Loại giày không được để trống")
     private Long idLoaiGiay;
 
+    @Size(max = 100, message = "Đối tượng sử dụng tối đa 100 ký tự")
     private String doiTuong;
+
+    @Size(max = 1000, message = "Tính năng nổi bật tối đa 1000 ký tự")
     private String tinhNang;
     private String moTa;
     private Boolean trangThai = true;
+    private String hinhAnh;
+    private String hinhAnhDaiDien;
 }

@@ -17,16 +17,19 @@ import com.example.datn.entity.KichCo;
 import com.example.datn.repository.ChatLieuRepository;
 import com.example.datn.repository.KieuDangRepository;
 import com.example.datn.repository.LoaiGiayRepository;
+import com.example.datn.dto.SanPham.SanPhamLuaChonDTO;
 import com.example.datn.repository.SanPhamRepository;
 import com.example.datn.dto.DotGiamGia.GiaKhuyenMai;
 import com.example.datn.repository.*;
 import com.example.datn.service.SanPhamService;
 import com.example.datn.service.impls.GiaService;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -48,11 +51,56 @@ public class SanPhamServiceImpl implements SanPhamService {
     private final KieuDangRepository kieuDangRepository;
     private final LoaiGiayRepository loaiGiayRepository;
     private final HinhAnhSanPhamRepository hinhAnhSanPhamRepository;
+    private final com.example.datn.service.HinhAnhCacheService hinhAnhCacheService;
     private final MauSacRepository mauSacRepository;
     private final KichCoRepository kichCoRepository;
-    private final ThanGiayRepository thanGiayRepository;
-    private final DeGiayRepository deGiayRepository;
     private final GiaService giaService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    public void ensureHinhAnhColumnCapacity() {
+        if (jdbcTemplate == null) return;
+        try {
+            jdbcTemplate.execute("""
+                IF COL_LENGTH('dbo.hinh_anh_san_pham', 'duong_dan') IS NOT NULL
+                    ALTER TABLE dbo.hinh_anh_san_pham ALTER COLUMN duong_dan NVARCHAR(MAX) NULL;
+                IF COL_LENGTH('dbo.hinh_anh_san_pham', 'ten_anh') IS NOT NULL
+                    ALTER TABLE dbo.hinh_anh_san_pham ALTER COLUMN ten_anh NVARCHAR(255) NULL;
+                IF COL_LENGTH('dbo.hinh_anh_san_pham', 'id_san_pham_chi_tiet') IS NOT NULL
+                    ALTER TABLE dbo.hinh_anh_san_pham ALTER COLUMN id_san_pham_chi_tiet BIGINT NULL;
+                """);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void saveOrUpdateProductImage(SanPham sp, String rawImg) {
+        if (sp == null || rawImg == null || rawImg.trim().isEmpty()) {
+            return;
+        }
+        String cleanImg = rawImg.trim();
+        com.example.datn.util.ImageValidator.validateBase64Image(cleanImg);
+        List<com.example.datn.entity.HinhAnhSanPham> existing = hinhAnhCacheService.getImagesBySanPhamId(sp.getId());
+        com.example.datn.entity.HinhAnhSanPham defaultImg = (existing != null) ? existing.stream()
+                .filter(img -> img.getTenAnh() == null || !img.getTenAnh().startsWith("COLOR_"))
+                .findFirst()
+                .orElse(existing.isEmpty() ? null : existing.get(0)) : null;
+        if (defaultImg != null) {
+            defaultImg.setDuongDan(cleanImg);
+            if (defaultImg.getTenAnh() == null || defaultImg.getTenAnh().isBlank()) {
+                defaultImg.setTenAnh("DEFAULT_" + sp.getId());
+            }
+            hinhAnhSanPhamRepository.save(defaultImg);
+        } else {
+            com.example.datn.entity.HinhAnhSanPham hasp = new com.example.datn.entity.HinhAnhSanPham();
+            hasp.setSanPham(sp);
+            hasp.setTenAnh("DEFAULT_" + sp.getId());
+            hasp.setDuongDan(cleanImg);
+            hinhAnhSanPhamRepository.save(hasp);
+        }
+        hinhAnhCacheService.invalidate(sp.getId());
+    }
 
     /** Tiêu đề mẫu của tệp import sản phẩm (14 cột, đọc theo đúng thứ tự). */
     private static final String[] TIEU_DE_MAU_SANPHAM = {
@@ -70,6 +118,11 @@ public class SanPhamServiceImpl implements SanPhamService {
     };
 
     @Override
+    public List<SanPhamLuaChonDTO> getDanhSachLuaChon() {
+        return sanPhamRepository.findAllForDropdown();
+    }
+
+    @Override
     public Page<SanPhamResponse> getAll(int page, int size, String keyword, Long idThuongHieu, Long idLoaiGiay, Long idChatLieu, Long idKieuDang, Long idXuatXu, String doiTuong, Boolean trangThai) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
         Page<SanPham> sanPhamPage = sanPhamRepository.filterSanPhams(
@@ -83,7 +136,28 @@ public class SanPhamServiceImpl implements SanPhamService {
                 trangThai,
                 pageable
         );
-        return sanPhamPage.map(this::mapToResponse);
+
+        List<SanPham> content = sanPhamPage.getContent();
+        if (content.isEmpty()) {
+            return Page.empty(pageable);
+        }
+
+        List<Long> spIds = content.stream().map(SanPham::getId).filter(Objects::nonNull).toList();
+        List<com.example.datn.entity.SanPhamChiTiet> allVariants = sanPhamChiTietRepository.findBySanPhamIdIn(spIds);
+        Map<Long, List<com.example.datn.entity.SanPhamChiTiet>> variantsBySpId = allVariants.stream()
+                .filter(v -> v.getSanPham() != null && v.getSanPham().getId() != null)
+                .collect(Collectors.groupingBy(v -> v.getSanPham().getId()));
+
+        Map<Long, GiaKhuyenMai> allGiaMap = giaService.tinhGia(allVariants);
+
+        Map<Long, List<com.example.datn.entity.HinhAnhSanPham>> imagesBySpId = hinhAnhCacheService.getImagesBySanPhamIdIn(spIds);
+
+        return sanPhamPage.map(sp -> mapToResponseBatch(
+                sp,
+                variantsBySpId.getOrDefault(sp.getId(), Collections.emptyList()),
+                allGiaMap,
+                imagesBySpId.getOrDefault(sp.getId(), Collections.emptyList())
+        ));
     }
 
     @Override
@@ -96,10 +170,11 @@ public class SanPhamServiceImpl implements SanPhamService {
     @Override
     @Transactional
     public SanPhamResponse create(SanPhamRequest request) {
-        String name = request.getTenSanPham() != null ? request.getTenSanPham().trim() : "";
-        if (name.isEmpty()) {
-            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin sản phẩm không được để trống");
         }
+        String name = chuanHoaTenSanPham(request.getTenSanPham());
+        validateThongTinBoSungSanPham(request.getDoiTuong(), request.getTinhNang());
         if (sanPhamRepository.existsByTenSanPhamIgnoreCase(name)) {
             throw new IllegalArgumentException("Tên sản phẩm đã tồn tại trong hệ thống");
         }
@@ -123,27 +198,32 @@ public class SanPhamServiceImpl implements SanPhamService {
         sanPham.setChatLieu(chatLieu);
         sanPham.setKieuDang(kieuDang);
         sanPham.setLoaiGiay(loaiGiay);
-        sanPham.setDoiTuong(request.getDoiTuong());
-        sanPham.setTinhNang(request.getTinhNang());
+        sanPham.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+        sanPham.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
         sanPham.setMoTa(request.getMoTa());
         sanPham.setTrangThai(request.getTrangThai() != null ? request.getTrangThai() : true);
         sanPham.setNgayTao(LocalDateTime.now());
         sanPham.setNgayCapNhat(LocalDateTime.now());
 
         SanPham saved = sanPhamRepository.save(sanPham);
+        String reqImg = (request.getHinhAnh() != null && !request.getHinhAnh().trim().isEmpty())
+                ? request.getHinhAnh()
+                : request.getHinhAnhDaiDien();
+        saveOrUpdateProductImage(saved, reqImg);
         return mapToResponse(saved);
     }
 
     @Override
     @Transactional
     public SanPhamResponse update(Long id, SanPhamRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin sản phẩm không được để trống");
+        }
         SanPham sanPham = sanPhamRepository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy sản phẩm với ID: " + id));
 
-        String name = request.getTenSanPham() != null ? request.getTenSanPham().trim() : "";
-        if (name.isEmpty()) {
-            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
-        }
+        String name = chuanHoaTenSanPham(request.getTenSanPham());
+        validateThongTinBoSungSanPham(request.getDoiTuong(), request.getTinhNang());
         if (sanPhamRepository.existsByTenSanPhamIgnoreCaseAndIdNot(name, id)) {
             throw new IllegalArgumentException("Tên sản phẩm đã tồn tại trong hệ thống");
         }
@@ -165,8 +245,8 @@ public class SanPhamServiceImpl implements SanPhamService {
         sanPham.setChatLieu(chatLieu);
         sanPham.setKieuDang(kieuDang);
         sanPham.setLoaiGiay(loaiGiay);
-        sanPham.setDoiTuong(request.getDoiTuong());
-        sanPham.setTinhNang(request.getTinhNang());
+        sanPham.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+        sanPham.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
         sanPham.setMoTa(request.getMoTa());
         if (request.getTrangThai() != null) {
             sanPham.setTrangThai(request.getTrangThai());
@@ -174,7 +254,31 @@ public class SanPhamServiceImpl implements SanPhamService {
         sanPham.setNgayCapNhat(LocalDateTime.now());
 
         SanPham updated = sanPhamRepository.save(sanPham);
+        String reqImg = (request.getHinhAnh() != null && !request.getHinhAnh().trim().isEmpty())
+                ? request.getHinhAnh()
+                : request.getHinhAnhDaiDien();
+        saveOrUpdateProductImage(updated, reqImg);
         return mapToResponse(updated);
+    }
+
+    private String chuanHoaTenSanPham(String rawTen) {
+        String name = rawTen != null ? rawTen.trim().replaceAll("\\s+", " ") : "";
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+        }
+        if (name.length() > 200) {
+            throw new IllegalArgumentException("Tên sản phẩm tối đa 200 ký tự");
+        }
+        return name;
+    }
+
+    private void validateThongTinBoSungSanPham(String doiTuong, String tinhNang) {
+        if (doiTuong != null && doiTuong.trim().length() > 100) {
+            throw new IllegalArgumentException("Đối tượng sử dụng tối đa 100 ký tự");
+        }
+        if (tinhNang != null && tinhNang.trim().length() > 1000) {
+            throw new IllegalArgumentException("Tính năng nổi bật tối đa 1000 ký tự");
+        }
     }
 
     @Override
@@ -199,6 +303,7 @@ public class SanPhamServiceImpl implements SanPhamService {
         }
 
         hinhAnhSanPhamRepository.deleteBySanPhamId(id);
+        hinhAnhCacheService.invalidate(id);
 
         sanPhamChiTietRepository.deleteBySanPhamId(id);
 
@@ -219,6 +324,17 @@ public class SanPhamServiceImpl implements SanPhamService {
 
     private SanPhamResponse mapToResponse(SanPham sp) {
         List<com.example.datn.entity.SanPhamChiTiet> variants = sanPhamChiTietRepository.findBySanPhamId(sp.getId());
+        Map<Long, GiaKhuyenMai> giaMap = giaService.tinhGia(variants);
+        List<com.example.datn.entity.HinhAnhSanPham> images = hinhAnhCacheService.getImagesBySanPhamId(sp.getId());
+        return mapToResponseBatch(sp, variants, giaMap, images);
+    }
+
+    private SanPhamResponse mapToResponseBatch(
+            SanPham sp,
+            List<com.example.datn.entity.SanPhamChiTiet> variants,
+            Map<Long, GiaKhuyenMai> giaMap,
+            List<com.example.datn.entity.HinhAnhSanPham> images) {
+
         int totalQty = variants.stream()
                 .mapToInt(v -> v.getSoLuong() != null ? v.getSoLuong() : 0)
                 .sum();
@@ -233,36 +349,44 @@ public class SanPhamServiceImpl implements SanPhamService {
                 .max(java.math.BigDecimal::compareTo)
                 .orElse(java.math.BigDecimal.ZERO);
 
-        Map<Long, GiaKhuyenMai> giaMap = giaService.tinhGia(variants);
-        java.math.BigDecimal maxPhanTram = giaMap.values().stream()
-                .map(GiaKhuyenMai::phanTramGiam)
-                .filter(java.util.Objects::nonNull)
-                .max(java.math.BigDecimal::compareTo)
-                .orElse(null);
+        java.math.BigDecimal maxPhanTram = null;
+        java.math.BigDecimal minGiaSauGiam = null;
+        java.math.BigDecimal maxGiaSauGiam = null;
+
+        for (com.example.datn.entity.SanPhamChiTiet v : variants) {
+            GiaKhuyenMai gkm = giaMap.get(v.getId());
+            if (gkm != null) {
+                if (gkm.phanTramGiam() != null) {
+                    if (maxPhanTram == null || gkm.phanTramGiam().compareTo(maxPhanTram) > 0) {
+                        maxPhanTram = gkm.phanTramGiam();
+                    }
+                }
+                if (gkm.giaSauGiam() != null) {
+                    if (minGiaSauGiam == null || gkm.giaSauGiam().compareTo(minGiaSauGiam) < 0) {
+                        minGiaSauGiam = gkm.giaSauGiam();
+                    }
+                    if (maxGiaSauGiam == null || gkm.giaSauGiam().compareTo(maxGiaSauGiam) > 0) {
+                        maxGiaSauGiam = gkm.giaSauGiam();
+                    }
+                }
+            }
+        }
+
+        if (minGiaSauGiam == null) minGiaSauGiam = minPrice;
+        if (maxGiaSauGiam == null) maxGiaSauGiam = maxPrice;
 
         String discountStr = "-";
         if (maxPhanTram != null && maxPhanTram.compareTo(java.math.BigDecimal.ZERO) > 0) {
             discountStr = "-" + maxPhanTram.stripTrailingZeros().toPlainString() + "%";
         }
 
-        java.math.BigDecimal minGiaSauGiam = giaMap.values().stream()
-                .map(GiaKhuyenMai::giaSauGiam)
-                .filter(java.util.Objects::nonNull)
-                .min(java.math.BigDecimal::compareTo)
-                .orElse(minPrice);
-        java.math.BigDecimal maxGiaSauGiam = giaMap.values().stream()
-                .map(GiaKhuyenMai::giaSauGiam)
-                .filter(java.util.Objects::nonNull)
-                .max(java.math.BigDecimal::compareTo)
-                .orElse(maxPrice);
-
         String hinhAnhDaiDien = null;
-        try {
-            List<com.example.datn.entity.HinhAnhSanPham> images = hinhAnhSanPhamRepository.findBySanPhamId(sp.getId());
-            if (images != null && !images.isEmpty()) {
-                hinhAnhDaiDien = images.get(0).getDuongDan();
-            }
-        } catch (Exception ignored) {
+        if (images != null && !images.isEmpty()) {
+            hinhAnhDaiDien = images.stream()
+                    .filter(img -> img.getTenAnh() != null && img.getTenAnh().startsWith("DEFAULT_"))
+                    .map(com.example.datn.entity.HinhAnhSanPham::getDuongDan)
+                    .findFirst()
+                    .orElse(images.get(0).getDuongDan());
         }
 
         return SanPhamResponse.builder()
@@ -299,11 +423,11 @@ public class SanPhamServiceImpl implements SanPhamService {
     @Override
     @Transactional
     public SmartProductSaveResponse smartSave(SmartProductSaveRequest request) {
-        String rawName = request.getTenSanPham() != null ? request.getTenSanPham().trim() : "";
-        String normalizedName = rawName.replaceAll("\\s+", " ");
-        if (normalizedName.isEmpty()) {
-            throw new IllegalArgumentException("Tên sản phẩm không được để trống");
+        if (request == null) {
+            throw new IllegalArgumentException("Thông tin sản phẩm không được để trống");
         }
+        String normalizedName = chuanHoaTenSanPham(request.getTenSanPham());
+        validateThongTinBoSungSanPham(request.getDoiTuong(), request.getTinhNang());
 
         XuatXu xuatXu = xuatXuRepository.findById(request.getIdXuatXu())
                 .orElseThrow(() -> new IllegalArgumentException("Vui lòng chọn Xuất xứ hợp lệ"));
@@ -316,14 +440,14 @@ public class SanPhamServiceImpl implements SanPhamService {
         LoaiGiay loaiGiay = loaiGiayRepository.findById(request.getIdLoaiGiay())
                 .orElseThrow(() -> new IllegalArgumentException("Vui lòng chọn Loại giày hợp lệ"));
 
-        // Validate hình ảnh (Magic Bytes, dung lượng tối đa 5MB)
-        if (request.getBienThes() != null) {
-            for (BienTheItem item : request.getBienThes()) {
-                if (item.getHinhAnh() != null && !item.getHinhAnh().trim().isEmpty()) {
-                    com.example.datn.util.ImageValidator.validateBase64Image(item.getHinhAnh());
-                }
-            }
+        String productImg = (request.getHinhAnh() != null && !request.getHinhAnh().trim().isEmpty())
+                ? request.getHinhAnh().trim()
+                : (request.getHinhAnhDaiDien() != null && !request.getHinhAnhDaiDien().trim().isEmpty() ? request.getHinhAnhDaiDien().trim() : null);
+        if (productImg != null) {
+            com.example.datn.util.ImageValidator.validateBase64Image(productImg);
         }
+
+        validateBienTheItems(request.getBienThes());
 
         Optional<SanPham> existingSpOpt = sanPhamRepository.findByTenSanPhamIgnoreCase(normalizedName);
 
@@ -382,8 +506,8 @@ public class SanPhamServiceImpl implements SanPhamService {
             existingSp.setChatLieu(chatLieu);
             existingSp.setKieuDang(kieuDang);
             existingSp.setLoaiGiay(loaiGiay);
-            existingSp.setDoiTuong(request.getDoiTuong());
-            existingSp.setTinhNang(request.getTinhNang());
+            existingSp.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+            existingSp.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
             existingSp.setMoTa(request.getMoTa());
             if (request.getTrangThai() != null) {
                 existingSp.setTrangThai(request.getTrangThai());
@@ -391,6 +515,7 @@ public class SanPhamServiceImpl implements SanPhamService {
             existingSp.setNgayCapNhat(LocalDateTime.now());
             sanPhamRepository.save(existingSp);
 
+            saveOrUpdateProductImage(existingSp, productImg);
             processSaveVariants(existingSp, request.getBienThes());
 
             return SmartProductSaveResponse.builder()
@@ -402,7 +527,11 @@ public class SanPhamServiceImpl implements SanPhamService {
                     .build();
         }
 
-        // Case 2: Sản phẩm hoàn toàn mới -> Tạo mới Sản phẩm cha & Tạo mới toàn bộ biến thể
+        // Case 2: Sản phẩm hoàn toàn mới -> Tạo mới Sản phẩm cha & bắt buộc có ít nhất 1 biến thể
+        if (request.getBienThes() == null || request.getBienThes().isEmpty()) {
+            throw new IllegalArgumentException("Sản phẩm mới phải có ít nhất 1 biến thể (màu sắc, kích cỡ)");
+        }
+
         SanPham newSp = new SanPham();
         newSp.setTenSanPham(normalizedName);
         newSp.setMaSanPham(generateProductCode());
@@ -411,14 +540,15 @@ public class SanPhamServiceImpl implements SanPhamService {
         newSp.setChatLieu(chatLieu);
         newSp.setKieuDang(kieuDang);
         newSp.setLoaiGiay(loaiGiay);
-        newSp.setDoiTuong(request.getDoiTuong());
-        newSp.setTinhNang(request.getTinhNang());
+        newSp.setDoiTuong(request.getDoiTuong() != null ? request.getDoiTuong().trim() : null);
+        newSp.setTinhNang(request.getTinhNang() != null ? request.getTinhNang().trim() : null);
         newSp.setMoTa(request.getMoTa());
         newSp.setTrangThai(request.getTrangThai() != null ? request.getTrangThai() : true);
         newSp.setNgayTao(LocalDateTime.now());
         newSp.setNgayCapNhat(LocalDateTime.now());
 
         SanPham savedSp = sanPhamRepository.save(newSp);
+        saveOrUpdateProductImage(savedSp, productImg);
         processSaveVariants(savedSp, request.getBienThes());
 
         return SmartProductSaveResponse.builder()
@@ -430,24 +560,35 @@ public class SanPhamServiceImpl implements SanPhamService {
                 .build();
     }
 
+    private void validateBienTheItems(List<BienTheItem> bienThes) {
+        if (bienThes == null || bienThes.isEmpty()) {
+            return;
+        }
+        java.util.Set<String> seenPairs = new java.util.HashSet<>();
+        java.math.BigDecimal giaMin = new java.math.BigDecimal("1000");
+        java.math.BigDecimal giaMax = new java.math.BigDecimal("1000000000");
+        for (BienTheItem item : bienThes) {
+            if (item == null || item.getIdMauSac() == null || item.getIdKichCo() == null) {
+                throw new IllegalArgumentException("Biến thể phải chọn đầy đủ màu sắc và kích cỡ");
+            }
+            String pairKey = item.getIdMauSac() + "_" + item.getIdKichCo();
+            if (!seenPairs.add(pairKey)) {
+                throw new IllegalArgumentException("Danh sách biến thể chứa cặp màu sắc và kích cỡ bị trùng");
+            }
+            if (item.getSoLuong() == null || item.getSoLuong() < 0 || item.getSoLuong() > 100000) {
+                throw new IllegalArgumentException("Số lượng biến thể phải từ 0 đến 100.000");
+            }
+            if (item.getGiaBan() == null || item.getGiaBan().compareTo(giaMin) < 0 || item.getGiaBan().compareTo(giaMax) > 0) {
+                throw new IllegalArgumentException("Giá bán biến thể phải từ 1.000 VNĐ đến 1.000.000.000 VNĐ");
+            }
+            if (item.getHinhAnh() != null && !item.getHinhAnh().trim().isEmpty()) {
+                com.example.datn.util.ImageValidator.validateBase64Image(item.getHinhAnh());
+            }
+        }
+    }
+
     private void processSaveVariants(SanPham sp, List<BienTheItem> bienThes) {
         if (bienThes == null || bienThes.isEmpty()) return;
-
-        com.example.datn.entity.ThanGiay defaultTg = thanGiayRepository.findAll().stream().findFirst().orElseGet(() -> {
-            com.example.datn.entity.ThanGiay tg = new com.example.datn.entity.ThanGiay();
-            tg.setTenThanGiay("Thân giày tiêu chuẩn");
-            tg.setMaThanGiay("TG-DEFAULT");
-            tg.setTrangThai(true);
-            return thanGiayRepository.save(tg);
-        });
-
-        com.example.datn.entity.DeGiay defaultDg = deGiayRepository.findAll().stream().findFirst().orElseGet(() -> {
-            com.example.datn.entity.DeGiay dg = new com.example.datn.entity.DeGiay();
-            dg.setTenDeGiay("Đế giày cao su");
-            dg.setMaDeGiay("DG-DEFAULT");
-            dg.setTrangThai(true);
-            return deGiayRepository.save(dg);
-        });
 
         java.util.Set<String> savedImages = new java.util.HashSet<>();
 
@@ -480,8 +621,6 @@ public class SanPhamServiceImpl implements SanPhamService {
                 spct.setSanPham(sp);
                 spct.setMauSac(ms);
                 spct.setKichCo(kc);
-                spct.setThanGiay(defaultTg);
-                spct.setDeGiay(defaultDg);
 
                 String colorCode = ms.getMaMau() != null && !ms.getMaMau().trim().isEmpty() ? ms.getMaMau() : ("MS" + ms.getId());
                 String sizeCode = kc.getTenKichCo() != null && !kc.getTenKichCo().trim().isEmpty() ? kc.getTenKichCo() : ("KC" + kc.getId());
@@ -504,21 +643,50 @@ public class SanPhamServiceImpl implements SanPhamService {
                 String imgKey = sp.getId() + "_" + ms.getId();
                 if (!savedImages.contains(imgKey)) {
                     savedImages.add(imgKey);
-                    try {
-                        List<com.example.datn.entity.HinhAnhSanPham> existingImages = hinhAnhSanPhamRepository.findBySanPhamId(sp.getId());
-                        boolean imgExists = existingImages != null && existingImages.stream()
-                                .anyMatch(img -> item.getHinhAnh().equals(img.getDuongDan()));
-                        if (!imgExists) {
-                            com.example.datn.entity.HinhAnhSanPham hasp = new com.example.datn.entity.HinhAnhSanPham();
-                            hasp.setSanPham(sp);
-                            hasp.setDuongDan(item.getHinhAnh());
-                            hasp.setTenAnh("Ảnh màu " + ms.getTenMau());
-                            hinhAnhSanPhamRepository.save(hasp);
-                        }
-                    } catch (Exception ignored) {}
+                    String cleanImg = item.getHinhAnh().trim();
+                    String colorName = ms.getTenMau() != null ? ms.getTenMau().trim() : "";
+                    List<com.example.datn.entity.HinhAnhSanPham> existingImages = hinhAnhSanPhamRepository.findBySanPhamId(sp.getId());
+                    com.example.datn.entity.HinhAnhSanPham existingColorImg = (existingImages != null) ? existingImages.stream()
+                            .filter(img -> img.getTenAnh() != null && (
+                                    img.getTenAnh().contains("COLOR_" + ms.getId()) ||
+                                    (!colorName.isEmpty() && img.getTenAnh().toLowerCase().contains(colorName.toLowerCase()))
+                            ))
+                            .findFirst()
+                            .orElse(null) : null;
+
+                    if (existingColorImg != null) {
+                        existingColorImg.setTenAnh("COLOR_" + ms.getId() + " - " + colorName);
+                        existingColorImg.setDuongDan(cleanImg);
+                        hinhAnhSanPhamRepository.save(existingColorImg);
+                    } else {
+                        com.example.datn.entity.HinhAnhSanPham hasp = new com.example.datn.entity.HinhAnhSanPham();
+                        hasp.setSanPham(sp);
+                        hasp.setTenAnh("COLOR_" + ms.getId() + " - " + colorName);
+                        hasp.setDuongDan(cleanImg);
+                        hinhAnhSanPhamRepository.save(hasp);
+                    }
+                    hinhAnhCacheService.invalidate(sp.getId());
                 }
             }
         }
+
+    }
+
+    private void saveHinhAnhDaiDien(SanPham sp, String hinhAnhDaiDien) {
+        if (hinhAnhDaiDien == null || hinhAnhDaiDien.trim().isEmpty()) return;
+        try {
+            List<com.example.datn.entity.HinhAnhSanPham> existingImages = hinhAnhSanPhamRepository.findBySanPhamId(sp.getId());
+            boolean imgExists = existingImages != null && existingImages.stream()
+                    .anyMatch(img -> hinhAnhDaiDien.equals(img.getDuongDan()));
+            if (!imgExists) {
+                com.example.datn.entity.HinhAnhSanPham hasp = new com.example.datn.entity.HinhAnhSanPham();
+                hasp.setSanPham(sp);
+                hasp.setDuongDan(hinhAnhDaiDien.trim());
+                hasp.setTenAnh(sp.getTenSanPham() + " - Đại diện");
+                hinhAnhSanPhamRepository.save(hasp);
+                hinhAnhCacheService.invalidate(sp.getId());
+            }
+        } catch (Exception ignored) {}
     }
 
     @Override
@@ -638,6 +806,7 @@ public class SanPhamServiceImpl implements SanPhamService {
                     result.setTongSoDong(result.getTongSoDong() - 1);
                     continue;
                 }
+                tenSp = tenSp.trim().replaceAll("\\s+", " ");
 
                 String thuongHieu = getCellValueAsString(row.getCell(2));
                 String loaiGiay = getCellValueAsString(row.getCell(3));
@@ -654,35 +823,69 @@ public class SanPhamServiceImpl implements SanPhamService {
 
                 // Validate dòng
                 int rowNumber = r + 1;
-                if (mauSac.isEmpty()) {
+                if (tenSp.length() > 200) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Màu sắc không được để trống");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Tên sản phẩm tối đa 200 ký tự");
                     continue;
                 }
-                if (kichCo.isEmpty()) {
+                if (thuongHieu.isEmpty() || loaiGiay.isEmpty() || chatLieu.isEmpty() || kieuDang.isEmpty() || xuatXu.isEmpty()) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Kích cỡ không được để trống");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Thương hiệu, Loại giày, Chất liệu, Kiểu dáng, Xuất xứ không được để trống");
                     continue;
                 }
+                if (doiTuong.length() > 100) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Đối tượng sử dụng tối đa 100 ký tự");
+                    continue;
+                }
+                if (tinhNang.length() > 1000) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Tính năng nổi bật tối đa 1000 ký tự");
+                    continue;
+                }
+                if (mauSac.isEmpty() || mauSac.length() > 100) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Màu sắc không được để trống và tối đa 100 ký tự");
+                    continue;
+                }
+                String kichCoNorm = kichCo.trim().replace(",", ".");
+                if (kichCoNorm.isEmpty() || !kichCoNorm.matches("^\\d+(\\.\\d+)?$")) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Kích cỡ '" + kichCo + "' phải là số dương trong khoảng 10 đến 60");
+                    continue;
+                }
+                java.math.BigDecimal sizeVal = new java.math.BigDecimal(kichCoNorm);
+                if (sizeVal.compareTo(java.math.BigDecimal.TEN) < 0 || sizeVal.compareTo(java.math.BigDecimal.valueOf(60)) > 0) {
+                    result.setSoDongThatBai(result.getSoDongThatBai() + 1);
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Kích cỡ '" + kichCo + "' phải nằm trong khoảng từ 10 đến 60");
+                    continue;
+                }
+                kichCo = sizeVal.stripTrailingZeros().toPlainString();
 
-                int soLuong = 0;
+                int soLuong;
                 try {
-                    soLuong = Integer.parseInt(soLuongStr.replaceAll("[^0-9]", ""));
-                    if (soLuong < 0) throw new NumberFormatException();
+                    String cleanQty = soLuongStr.trim().replaceAll("[,\\s]", "");
+                    if (!cleanQty.matches("^\\d+$")) throw new NumberFormatException();
+                    soLuong = Integer.parseInt(cleanQty);
+                    if (soLuong < 0 || soLuong > 100000) throw new NumberFormatException();
                 } catch (Exception ex) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Số lượng '" + soLuongStr + "' không hợp lệ (phải là số nguyên >= 0)");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Số lượng '" + soLuongStr + "' không hợp lệ (số nguyên từ 0 đến 100.000)");
                     continue;
                 }
 
                 java.math.BigDecimal giaBan;
                 try {
-                    String cleanPrice = giaBanStr.replaceAll("[^0-9.]", "");
+                    String cleanPrice = giaBanStr.trim().replaceAll("[,\\sđĐ]|VNĐ", "");
+                    if (!cleanPrice.matches("^\\d+(\\.\\d+)?$")) throw new NumberFormatException();
                     giaBan = new java.math.BigDecimal(cleanPrice);
-                    if (giaBan.compareTo(java.math.BigDecimal.ZERO) <= 0) throw new NumberFormatException();
+                    if (giaBan.compareTo(new java.math.BigDecimal("1000")) < 0
+                            || giaBan.compareTo(new java.math.BigDecimal("1000000000")) > 0) {
+                        throw new NumberFormatException();
+                    }
                 } catch (Exception ex) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Giá bán '" + giaBanStr + "' không hợp lệ (phải > 0 VNĐ)");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Giá bán '" + giaBanStr + "' không hợp lệ (từ 1.000 đến 1.000.000.000 VNĐ)");
                     continue;
                 }
 
@@ -702,7 +905,7 @@ public class SanPhamServiceImpl implements SanPhamService {
                 rowData.tinhNang = tinhNang;
                 rowData.moTa = moTa;
 
-                String groupKey = tenSp.trim().toLowerCase();
+                String groupKey = tenSp.toLowerCase();
                 groupedProducts.computeIfAbsent(groupKey, k -> new java.util.ArrayList<>()).add(rowData);
             }
 
@@ -751,22 +954,6 @@ public class SanPhamServiceImpl implements SanPhamService {
                 }
 
                 // Lưu các biến thể
-                com.example.datn.entity.ThanGiay defaultTg = thanGiayRepository.findAll().stream().findFirst().orElseGet(() -> {
-                    com.example.datn.entity.ThanGiay tg = new com.example.datn.entity.ThanGiay();
-                    tg.setTenThanGiay("Thân giày tiêu chuẩn");
-                    tg.setMaThanGiay("TG-DEFAULT");
-                    tg.setTrangThai(true);
-                    return thanGiayRepository.save(tg);
-                });
-
-                com.example.datn.entity.DeGiay defaultDg = deGiayRepository.findAll().stream().findFirst().orElseGet(() -> {
-                    com.example.datn.entity.DeGiay dg = new com.example.datn.entity.DeGiay();
-                    dg.setTenDeGiay("Đế giày cao su");
-                    dg.setMaDeGiay("DG-DEFAULT");
-                    dg.setTrangThai(true);
-                    return deGiayRepository.save(dg);
-                });
-
                 for (ExcelRowData rData : rows) {
                     MauSac ms = findOrCreateMauSac(rData.mauSac);
                     KichCo kc = findOrCreateKichCo(rData.kichCo);
@@ -788,8 +975,6 @@ public class SanPhamServiceImpl implements SanPhamService {
                         spct.setSanPham(sp);
                         spct.setMauSac(ms);
                         spct.setKichCo(kc);
-                        spct.setThanGiay(defaultTg);
-                        spct.setDeGiay(defaultDg);
 
                         String colorCode = ms.getMaMau() != null && !ms.getMaMau().trim().isEmpty() ? ms.getMaMau() : ("MS" + ms.getId());
                         String sizeCode = kc.getTenKichCo() != null && !kc.getTenKichCo().trim().isEmpty() ? kc.getTenKichCo() : ("KC" + kc.getId());

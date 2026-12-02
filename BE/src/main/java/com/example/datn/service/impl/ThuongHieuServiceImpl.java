@@ -39,19 +39,21 @@ public class ThuongHieuServiceImpl implements ThuongHieuService {
     @Override
     @Transactional
     public AttributeResponse create(AttributeRequest request) {
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 150, "Thương hiệu");
         if (thuongHieuRepository.existsByTenThuongHieuIgnoreCase(name)) {
             throw new DuplicateRecordException("Tên Thương hiệu '" + name + "' đã tồn tại trong hệ thống!");
         }
 
-        String ma = request.getMa();
-        if (ma == null || ma.trim().isEmpty()) {
-            ma = String.format("TH%03d", thuongHieuRepository.count() + 1);
-        } else {
-            ma = ma.trim().toUpperCase();
-        }
+        String ma = ThuocTinhValidator.resolveCode(
+                request.getMa(),
+                "TH",
+                thuongHieuRepository.count() + 1,
+                thuongHieuRepository::existsByMaThuongHieuIgnoreCase,
+                "Thương hiệu"
+        );
+        String moTa = ThuocTinhValidator.normalizeDescription(request.getMoTa());
 
-        ThuongHieu entity = new ThuongHieu(null, ma, name, request.getMoTa() != null ? request.getMoTa().trim() : "", request.getTrangThai() != null ? request.getTrangThai() : true);
+        ThuongHieu entity = new ThuongHieu(null, ma, name, moTa, request.getTrangThai() != null ? request.getTrangThai() : true);
         ThuongHieu saved = thuongHieuRepository.save(entity);
         return toResponse(saved);
     }
@@ -60,15 +62,25 @@ public class ThuongHieuServiceImpl implements ThuongHieuService {
     @Transactional
     public AttributeResponse update(Long id, AttributeRequest request) {
         ThuongHieu entity = findById(id);
-        String name = request.getTen().trim();
+        String name = ThuocTinhValidator.normalizeName(request != null ? request.getTen() : null, 150, "Thương hiệu");
 
         if (thuongHieuRepository.existsByTenThuongHieuIgnoreCaseAndIdNot(name, id)) {
             throw new DuplicateRecordException("Tên Thương hiệu '" + name + "' đã tồn tại ở bản ghi khác!");
         }
+        if (request.getMa() != null && !request.getMa().trim().isEmpty()) {
+            String maMoi = request.getMa().trim().toUpperCase();
+            if (maMoi.length() > 50) {
+                throw new IllegalArgumentException("Mã Thương hiệu không được vượt quá 50 ký tự!");
+            }
+            if (thuongHieuRepository.existsByMaThuongHieuIgnoreCaseAndIdNot(maMoi, id)) {
+                throw new DuplicateRecordException("Mã Thương hiệu '" + maMoi + "' đã tồn tại ở bản ghi khác!");
+            }
+            entity.setMaThuongHieu(maMoi);
+        }
 
         entity.setTenThuongHieu(name);
         if (request.getMoTa() != null) {
-            entity.setMoTa(request.getMoTa().trim());
+            entity.setMoTa(ThuocTinhValidator.normalizeDescription(request.getMoTa()));
         }
         if (request.getTrangThai() != null) {
             entity.setTrangThai(request.getTrangThai());

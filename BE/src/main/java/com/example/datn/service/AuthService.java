@@ -18,6 +18,7 @@ import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -27,7 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuthService {
 
     private static final String EMAIL_REGEX = "^[\\w.+-]+@[\\w-]+(\\.[\\w-]+)+$";
-    private static final String PHONE_REGEX = "^0\\d{9}$";
+    private static final String PHONE_REGEX = "^0[35789]\\d{8}$";
+    private static final Pattern KY_TU_CAM_DANG_NHAP = Pattern.compile("[<>\\u0000-\\u001F\\u007F]");
 
     private final KhachHangRepository khachHangRepository;
     private final NhanVienRepository nhanVienRepository;
@@ -41,6 +43,7 @@ public class AuthService {
     private final long thoiGianPhienGhiNhoMs;
 
     private static final String PREFIX_REFRESH_GHI_NHO = "r_";
+    private static final String KHOA_OTP_KHACH = "KH:";
 
     public AuthService(
         KhachHangRepository khachHangRepository,
@@ -72,6 +75,9 @@ public class AuthService {
         String tenTaiKhoan = req.getTenTaiKhoan().trim();
         if (tenTaiKhoan.length() > 100) {
             throw new IllegalArgumentException("Tên tài khoản không được vượt quá 100 ký tự");
+        }
+        if (tenTaiKhoan.contains("@") || KY_TU_CAM_DANG_NHAP.matcher(tenTaiKhoan).find()) {
+            throw new IllegalArgumentException("Tên tài khoản không được chứa ký tự @ hoặc ký tự đặc biệt");
         }
         if (isBlank(req.getEmail())) {
             throw new IllegalArgumentException("Email không được để trống");
@@ -111,6 +117,9 @@ public class AuthService {
         if (khachHangRepository.existsByEmail(email)) {
             throw new IllegalArgumentException("Email đã được sử dụng");
         }
+        if (khachHangRepository.existsBySoDienThoai(soDienThoai)) {
+            throw new IllegalArgumentException("Số điện thoại đã được sử dụng");
+        }
 
         KhachHang khachHang = new KhachHang();
         khachHang.setMaKhachHang(taoMaKhachHang());
@@ -127,13 +136,11 @@ public class AuthService {
 
     @Transactional
     public AuthResponse dangNhap(DangNhapRequest req) {
-        if (req == null || isBlank(req.getTaiKhoan()) || isBlank(req.getMatKhau())) {
-            throw new DangNhapThatBaiException("Vui lòng nhập tài khoản và mật khẩu");
-        }
+        String taiKhoan = validateDangNhap(req);
         KhachHang khachHang = khachHangRepository
-            .findByEmailOrTenTaiKhoan(req.getTaiKhoan().trim())
+            .findByEmailOrTenTaiKhoan(taiKhoan)
             .orElseThrow(() -> new DangNhapThatBaiException("Sai tài khoản hoặc mật khẩu"));
-        if (!passwordEncoder.matches(req.getMatKhau(), khachHang.getMatKhau())) {
+        if (!kiemTraMatKhau(req.getMatKhau(), khachHang.getMatKhau())) {
             throw new DangNhapThatBaiException("Sai tài khoản hoặc mật khẩu");
         }
         if (Boolean.FALSE.equals(khachHang.getTrangThai())) {
@@ -167,13 +174,11 @@ public class AuthService {
      */
     @Transactional
     public AuthResponse dangNhapNhanVien(DangNhapRequest req) {
-        if (req == null || isBlank(req.getTaiKhoan()) || isBlank(req.getMatKhau())) {
-            throw new DangNhapThatBaiException("Vui lòng nhập tài khoản và mật khẩu");
-        }
+        String taiKhoan = validateDangNhap(req);
         NhanVien nhanVien = nhanVienRepository
-            .findByEmailOrTenTaiKhoan(req.getTaiKhoan().trim())
+            .findByEmailOrTenTaiKhoan(taiKhoan)
             .orElseThrow(() -> new DangNhapThatBaiException("Sai tài khoản hoặc mật khẩu"));
-        if (!kiemTraMatKhauNhanVien(req.getMatKhau(), nhanVien.getMatKhau())) {
+        if (!kiemTraMatKhau(req.getMatKhau(), nhanVien.getMatKhau())) {
             throw new DangNhapThatBaiException("Sai tài khoản hoặc mật khẩu");
         }
         if (Boolean.FALSE.equals(nhanVien.getTrangThai())) {
@@ -202,11 +207,49 @@ public class AuthService {
         return resp;
     }
 
-    private boolean kiemTraMatKhauNhanVien(String nhapVao, String daLuu) {
+    private static String validateDangNhap(DangNhapRequest req) {
+        boolean taiKhoanTrong = req == null || isBlank(req.getTaiKhoan());
+        boolean matKhauNullHoacRong = req == null || req.getMatKhau() == null || req.getMatKhau().isEmpty();
+        if (taiKhoanTrong && matKhauNullHoacRong) {
+            throw new DangNhapThatBaiException("Vui lòng nhập tài khoản và mật khẩu");
+        }
+        if (taiKhoanTrong) {
+            throw new DangNhapThatBaiException("Tài khoản / Email không được để trống");
+        }
+        String taiKhoan = req.getTaiKhoan().trim();
+        if (taiKhoan.length() > 150) {
+            throw new DangNhapThatBaiException("Tài khoản / Email không được vượt quá 150 ký tự");
+        }
+        if (KY_TU_CAM_DANG_NHAP.matcher(taiKhoan).find()) {
+            throw new DangNhapThatBaiException("Tài khoản / Email chứa ký tự không hợp lệ");
+        }
+        if (taiKhoan.contains("@") && !taiKhoan.matches(EMAIL_REGEX)) {
+            throw new DangNhapThatBaiException("Email không hợp lệ");
+        }
+        String matKhau = req.getMatKhau();
+        if (matKhau == null || matKhau.isEmpty()) {
+            throw new DangNhapThatBaiException("Mật khẩu không được để trống");
+        }
+        if (matKhau.trim().isEmpty()) {
+            throw new DangNhapThatBaiException("Mật khẩu không được chỉ chứa khoảng trắng");
+        }
+        if (matKhau.length() < 6) {
+            throw new DangNhapThatBaiException("Mật khẩu phải có ít nhất 6 ký tự");
+        }
+        if (matKhau.length() > 127) {
+            throw new DangNhapThatBaiException("Mật khẩu không được vượt quá 127 ký tự");
+        }
+        return taiKhoan;
+    }
+
+    private boolean kiemTraMatKhau(String nhapVao, String daLuu) {
         if (isBlank(daLuu)) {
             return false;
         }
         if (daLuu.startsWith("$2a$") || daLuu.startsWith("$2b$") || daLuu.startsWith("$2y$")) {
+            if (nhapVao.getBytes(StandardCharsets.UTF_8).length > 72) {
+                return false;
+            }
             return passwordEncoder.matches(nhapVao, daLuu);
         }
         return daLuu.equals(nhapVao);
@@ -338,6 +381,53 @@ public class AuthService {
         nhanVienRepository.save(nhanVien);
     }
 
+    /**
+     * Quên mật khẩu chung (nhân viên hoặc khách hàng): tự nhận diện email
+     * thuộc tài khoản nào rồi gửi OTP 6 số qua email.
+     */
+    @Transactional
+    public void guiMaQuenMatKhauChung(String email) {
+        if (isBlank(email)) {
+            throw new IllegalArgumentException("Email không được để trống");
+        }
+        String diaChi = email.trim();
+        if (nhanVienRepository.findByEmail(diaChi).isPresent()) {
+            guiMaQuenMatKhau(diaChi);
+            return;
+        }
+        KhachHang khachHang = timKhachHangTheoEmail(diaChi);
+        String maOtp = quenMatKhauOtpService.sinhMa(KHOA_OTP_KHACH + khachHang.getEmail());
+        if (!emailService.guiMaQuenMatKhau(khachHang.getEmail(), maOtp)) {
+            throw new IllegalStateException("Không gửi được mã xác nhận, vui lòng thử lại sau");
+        }
+    }
+
+    /**
+     * Đặt lại mật khẩu chung: kiểm tra OTP rồi cập nhật mật khẩu của đúng tài khoản.
+     */
+    @Transactional
+    public void datLaiMatKhauChung(String email, String maOtp, String matKhauMoi, String xacNhan) {
+        hopLeMatKhauMoi(matKhauMoi, xacNhan);
+        if (isBlank(email)) {
+            throw new IllegalArgumentException("Email không được để trống");
+        }
+        String diaChi = email.trim();
+        if (nhanVienRepository.findByEmail(diaChi).isPresent()) {
+            datLaiMatKhau(diaChi, maOtp, matKhauMoi, xacNhan);
+            return;
+        }
+        KhachHang khachHang = timKhachHangTheoEmail(diaChi);
+        quenMatKhauOtpService.xacNhan(KHOA_OTP_KHACH + diaChi, maOtp);
+        khachHang.setMatKhau(passwordEncoder.encode(matKhauMoi));
+        khachHangRepository.save(khachHang);
+    }
+
+    private KhachHang timKhachHangTheoEmail(String email) {
+        return khachHangRepository
+            .findByEmail(email)
+            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản với email này"));
+    }
+
     private NhanVien timNhanVienTheoEmail(String email) {
         if (isBlank(email)) {
             throw new IllegalArgumentException("Email không được để trống");
@@ -382,13 +472,21 @@ public class AuthService {
     }
 
     private String taoMaKhachHang() {
-        for (int i = 0; i < 100; i++) {
-            String ma = "KH" + String.format("%07d", ThreadLocalRandom.current().nextInt(10_000_000));
-            if (!khachHangRepository.existsByMaKhachHang(ma)) {
-                return ma;
+        long max = 0;
+        for (String existing : khachHangRepository.findMaKhachHangBatDauBangKH()) {
+            if (existing != null && existing.matches("^KH\\d{1,6}$")) {
+                long num = Long.parseLong(existing.substring(2));
+                if (num > max) {
+                    max = num;
+                }
             }
         }
-        return "KH" + (System.currentTimeMillis() % 100_000_000);
+        long next = max + 1;
+        String ma = String.format("KH%06d", next);
+        while (khachHangRepository.existsByMaKhachHang(ma)) {
+            ma = String.format("KH%06d", ++next);
+        }
+        return ma;
     }
 
     private static boolean isBlank(String s) {

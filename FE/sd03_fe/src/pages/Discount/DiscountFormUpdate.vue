@@ -83,7 +83,10 @@ const fmtMoney = (v) =>
 const onMoneyInput = (key, e) => {
   const digits = e.target.value.replace(/\D/g, "");
   form[key] = digits ? Number(digits) : null;
-  e.target.value = fmtMoney(form[key]);
+  const formatted = fmtMoney(form[key]);
+  if (e.target.value !== formatted) {
+    e.target.value = formatted;
+  }
   touch(key);
   // Sửa đơn hàng tối thiểu -> kiểm tra lại giá trị giảm nếu đã nhập
   if (key === "minOrder" && form.discountValue !== null) {
@@ -95,12 +98,16 @@ const onMoneyInput = (key, e) => {
 const toInputDateTime = (v) => (v ? String(v).slice(0, 16) : "");
 const toLocalDateTime = (v) => (v && v.length === 16 ? v + ":00" : v);
 
+const usedCustomerIds = ref([]);
 const errors = computed(() => {
   const e = {};
-  if (!form.name) e.name = "Vui lòng nhập tên phiếu giảm giá.";
+  const ten = (form.name || "").trim().replace(/\s+/g, " ");
+  if (!ten) e.name = "Vui lòng nhập tên phiếu giảm giá.";
+  else if (ten.length < 2 || ten.length > 200)
+    e.name = "Tên phiếu phải từ 2 đến 200 ký tự.";
 
-  if (!form.quantity || form.quantity < 1)
-    e.quantity = "Số lượng phải lớn hơn hoặc bằng 1.";
+  if (!form.quantity || !Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1)
+    e.quantity = "Số lượng phải là số nguyên lớn hơn hoặc bằng 1.";
   else if (form.quantity < form.usedCount)
     e.quantity = `Số lượng không được nhỏ hơn số đã sử dụng (${form.usedCount}).`;
 
@@ -117,9 +124,11 @@ const errors = computed(() => {
       form.discountValue > 100
     )
       e.discountValue = "Mức giảm (%) phải nằm trong khoảng từ 1% đến 100%.";
-  } else if (!form.discountValue || form.discountValue <= 0) {
-    e.discountValue = "Số tiền giảm phải lớn hơn 0.";
-  } else if (form.minOrder !== null && form.discountValue > form.minOrder) {
+    if (form.maxDiscount !== null && form.maxDiscount !== "" && Number(form.maxDiscount) <= 0)
+      e.maxDiscount = "Mức giảm tối đa phải lớn hơn 0.";
+  } else if (!form.discountValue || form.discountValue < 1000) {
+    e.discountValue = "Số tiền giảm tối thiểu phải từ 1.000đ trở lên.";
+  } else if (form.minOrder !== null && form.minOrder > 0 && form.discountValue > form.minOrder) {
     e.discountValue = "Số tiền giảm không được lớn hơn đơn hàng tối thiểu.";
   }
 
@@ -136,8 +145,8 @@ const errors = computed(() => {
     e.endDate = "Vui lòng chọn ngày kết thúc.";
   } else if (form.endDate !== original.endDate && form.endDate < nowStr.value) {
     e.endDate = "Ngày kết thúc không được ở quá khứ.";
-  } else if (form.startDate && form.endDate < form.startDate) {
-    e.endDate = "Ngày kết thúc không được nhỏ hơn ngày bắt đầu.";
+  } else if (form.startDate && form.endDate <= form.startDate) {
+    e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
   }
 
   if (isPrivate.value && form.customerIds.length === 0)
@@ -178,7 +187,7 @@ const loadCustomers = async () => {
       icon: "error",
       title: "Không tải được danh sách khách hàng",
       text: e.response?.data?.message || "Không kết nối được máy chủ",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
   } finally {
     loadingCustomers.value = false;
@@ -203,7 +212,7 @@ const toggleAll = (checked) => {
   const ids = filteredCustomers.value.map((c) => c.id);
   form.customerIds = checked
     ? [...new Set([...form.customerIds, ...ids])]
-    : form.customerIds.filter((cid) => !ids.includes(cid));
+    : form.customerIds.filter((cid) => !ids.includes(cid) || usedCustomerIds.value.includes(cid));
   touch("customerIds");
 };
 
@@ -271,6 +280,7 @@ const loadDetail = async () => {
     form.status = d.trangThai ?? true;
     // API trả khachHangs: [{ idKhachHang, maKhachHang, ... }]
     form.customerIds = (d.khachHangs ?? []).map((k) => k.idKhachHang);
+    usedCustomerIds.value = (d.khachHangs ?? []).filter((k) => k.ngaySuDung).map((k) => k.idKhachHang);
     if (form.scope === "private")
       form.quantity = form.customerIds.length || null;
 
@@ -283,7 +293,7 @@ const loadDetail = async () => {
       icon: "error",
       title: "Không tải được phiếu giảm giá",
       text: e.response?.data?.message || "Không kết nối được máy chủ",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
     router.push("/admin/phieu-giam-gia");
   } finally {
@@ -303,7 +313,7 @@ const submit = async () => {
   const data = {
     id,
     maPhieuGiamGia: form.code,
-    tenPhieuGiamGia: form.name,
+    tenPhieuGiamGia: (form.name || "").trim().replace(/\s+/g, " "),
     loaiGiamGia: LOAI_GIAM[form.discountType],
     giaTriGiam: form.discountValue,
     giamToiDa:
@@ -335,7 +345,7 @@ const submit = async () => {
       icon: "error",
       title: "Cập nhật thất bại",
       text: e.response?.data?.message || "Không kết nối được máy chủ",
-      confirmButtonColor: "#cc0000",
+      confirmButtonColor: "#dc2626",
     });
   } finally {
     saving.value = false;
@@ -615,11 +625,11 @@ const submit = async () => {
 
         <div class="radio-row">
           <label class="radio">
-            <input v-model="form.scope" type="radio" value="public" />
+            <input v-model="form.scope" type="radio" value="public" disabled />
             <span>Tất cả (Công khai)</span>
           </label>
           <label class="radio">
-            <input v-model="form.scope" type="radio" value="private" />
+            <input v-model="form.scope" type="radio" value="private" disabled />
             <span>Nhóm chỉ định (Cá nhân)</span>
           </label>
         </div>
@@ -690,6 +700,8 @@ const submit = async () => {
                       v-model="form.customerIds"
                       type="checkbox"
                       :value="c.id"
+                      :disabled="usedCustomerIds.includes(c.id)"
+                      :title="usedCustomerIds.includes(c.id) ? 'Khách hàng đã sử dụng phiếu này' : ''"
                       @change="touch('customerIds')"
                     />
                   </td>
@@ -721,11 +733,11 @@ const submit = async () => {
 
 <style scoped>
 .screen {
-  --red: #cc0000;
-  --red-soft: #fdecec;
-  --line: #e5e7eb;
-  --ink: #111827;
-  --muted: #6b7280;
+  --red: #dc2626;
+  --red-soft: #fef2f2;
+  --line: #e2e8f0;
+  --ink: #0f172a;
+  --muted: #64748b;
   padding: 0.5rem 0.75rem 2rem;
   color: var(--ink);
 }
@@ -811,8 +823,11 @@ const submit = async () => {
 /* ---- Lưới form ---- */
 .grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.1rem 1.5rem;
+}
+.field {
+  min-width: 0;
 }
 .span-2 {
   grid-column: 1 / -1;
@@ -996,6 +1011,7 @@ const submit = async () => {
 .table-wrap {
   max-height: 340px;
   overflow: auto;
+  overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fff;
@@ -1019,7 +1035,8 @@ const submit = async () => {
 .cus-table td {
   padding: 0.75rem 1rem;
   border-bottom: 1px solid #f1f2f4;
-  white-space: nowrap;
+  white-space: normal;
+  word-break: break-word;
 }
 .cus-table tbody tr:last-child td {
   border-bottom: 0;
@@ -1090,7 +1107,7 @@ const submit = async () => {
   cursor: not-allowed;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 1024px) {
   .grid {
     grid-template-columns: 1fr;
   }
