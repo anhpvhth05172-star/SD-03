@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { cartCount, fetchCart, resetCartLocal } from "@/pages/clients/store";
 import { getUser, dangXuat } from "@/utils/auth";
@@ -21,6 +21,9 @@ const handleNavSearch = () => {
 };
 
 const user = ref(getUser());
+const syncUser = () => {
+  user.value = getUser();
+};
 const isLoggedIn = computed(() => !!user.value);
 
 const userName = computed(() => {
@@ -57,13 +60,20 @@ const closeDropdowns = () => {
   showUserMenu.value = false;
 };
 
+watch(() => route.fullPath, syncUser);
+
 onMounted(() => {
+  syncUser();
   window.addEventListener("click", closeDropdowns);
+  window.addEventListener("storage", syncUser);
+  window.addEventListener("auth:logout", syncUser);
   fetchCart();
 });
 
 onUnmounted(() => {
   window.removeEventListener("click", closeDropdowns);
+  window.removeEventListener("storage", syncUser);
+  window.removeEventListener("auth:logout", syncUser);
 });
 
 const handleLogout = () => {
@@ -244,7 +254,7 @@ const handleLogout = () => {
               <!-- Chưa đăng nhập -->
               <RouterLink
                 v-else
-                to="/khach-hang"
+                :to="{ path: '/khach-hang', query: { redirect: route.fullPath } }"
                 class="btn client-admin-pill d-none d-sm-inline-flex align-items-center gap-1"
                 title="Đăng nhập"
               >
@@ -289,17 +299,6 @@ const handleLogout = () => {
                     <i class="bi bi-bag-check text-muted"></i>
                     <span>Giỏ hàng của tôi</span>
                   </RouterLink>
-                  <template v-if="isAdmin">
-                    <div class="client-dropdown-divider"></div>
-                    <RouterLink
-                      to="/admin/san-pham"
-                      class="client-dropdown-item text-muted"
-                      @click="closeDropdowns"
-                    >
-                      <i class="bi bi-speedometer2"></i>
-                      <span>Trang quản trị (Admin)</span>
-                    </RouterLink>
-                  </template>
                   <div class="client-dropdown-divider"></div>
                   <button
                     type="button"
@@ -313,7 +312,7 @@ const handleLogout = () => {
 
                 <template v-else>
                   <RouterLink
-                    to="/khach-hang"
+                    :to="{ path: '/khach-hang', query: { redirect: route.fullPath } }"
                     class="client-dropdown-item text-primary"
                     @click="closeDropdowns"
                   >
@@ -542,13 +541,6 @@ const handleLogout = () => {
               class="text-decoration-none footer-bottom-link-dark"
               >Chính sách bảo mật</a
             >
-            <span class="text-white-50">|</span>
-            <RouterLink
-              to="/admin/san-pham"
-              class="text-decoration-none text-danger fw-semibold"
-            >
-              Trang quản trị (Admin)
-            </RouterLink>
           </div>
         </div>
       </div>

@@ -50,7 +50,6 @@ const dauThang = () => {
 const tuNgay = ref(toInputDate(new Date()))
 const denNgay = ref(toInputDate(new Date()))
 const quickActive = ref('homNay')
-const kieuThongKe = ref('ngay')
 const thuongHieuChon = ref('')
 const timSanPham = ref('')
 const thuongHieus = ref([])
@@ -68,7 +67,7 @@ const tongQuanData = ref({
 })
 
 /* ---------------------------------- Thẻ KPI & Khung chi tiết động ---------------------------------- */
-const activeKpi = ref('TONG_DON_HANG') // Mặc định mở Tổng đơn hàng giống ảnh 1
+const activeKpi = ref(null)
 const subTabOrder = ref('ALL') // 'ALL' | 'TAI_QUAY' | 'ONLINE' hoặc 'TIEN_MAT' | 'CHUYEN_KHOAN'
 const kwDonHang = ref('')
 const filterTrangThaiDon = ref('')
@@ -256,8 +255,25 @@ const xemChiTietDon = (id) => {
 const spTheoNgayList = ref([])
 const chartField = ref('soLuongBan') // 'soLuongBan' | 'doanhThu'
 
-const chartLabels = computed(() => spTheoNgayList.value.map((item) => item.nhanNgay || item.ngay))
-const chartValues = computed(() => spTheoNgayList.value.map((item) => item[chartField.value] || 0))
+const chartDays = computed(() => {
+  const list = spTheoNgayList.value || []
+  if (quickActive.value !== 'tatCa') return list
+  const firstIdx = list.findIndex(
+    (item) => (item.soDon || 0) > 0 || (item.soLuongBan || 0) > 0 || (item.doanhThu || 0) > 0
+  )
+  return firstIdx >= 0 ? list.slice(firstIdx) : list
+})
+const chartLabels = computed(() => chartDays.value.map((item) => item.nhanNgay || item.ngay))
+const chartValues = computed(() => chartDays.value.map((item) => item[chartField.value] || 0))
+const chartTooltips = computed(() =>
+  chartDays.value.map((item) => ({
+    title: `Ngày ${item.nhanNgay || item.ngay}`,
+    lines: [
+      `Số lượng bán: ${item.soLuongBan || 0} sản phẩm`,
+      `Doanh thu: ${formatVnd(item.doanhThu || 0)}`,
+    ],
+  }))
+)
 const tongSanPhamBanNgay = computed(() =>
   spTheoNgayList.value.reduce((acc, cur) => acc + (cur.soLuongBan || 0), 0)
 )
@@ -403,6 +419,10 @@ const napDuLieu = async () => {
     }
     trangThaiDonData.value = tt || []
     spTheoNgayList.value = spNgay || []
+    if (quickActive.value === 'tatCa' && chartDays.value.length > 0 && chartDays.value[0]?.ngay && tuNgay.value !== chartDays.value[0].ngay) {
+      skipNextWatch = true
+      tuNgay.value = chartDays.value[0].ngay
+    }
     thuongHieuData.value = thTk || { tongDoanhThu: 0, tongSoLuong: 0, danhSach: [] }
     sanPhamBangList.value = spB || []
 
@@ -461,11 +481,15 @@ const datLaiBoLoc = () => {
   denNgay.value = toInputDate(nay)
   thuongHieuChon.value = ''
   timSanPham.value = ''
-  kieuThongKe.value = 'ngay'
   notifySuccess('Đã đặt lại bộ lọc', 'Dữ liệu đã được nạp lại cho ngày hôm nay')
 }
 
+let skipNextWatch = false
 watch([tuNgay, denNgay, thuongHieuChon], () => {
+  if (skipNextWatch) {
+    skipNextWatch = false
+    return
+  }
   napDuLieu()
 })
 
@@ -822,16 +846,6 @@ onMounted(async () => {
         </div>
 
         <div class="filter-input-col">
-          <label class="filter-label">THỐNG KÊ</label>
-          <select v-model="kieuThongKe" class="form-select">
-            <option value="ngay">Theo ngày</option>
-            <option value="tuan">Theo tuần</option>
-            <option value="thang">Theo tháng</option>
-            <option value="nam">Theo năm</option>
-          </select>
-        </div>
-
-        <div class="filter-input-col">
           <label class="filter-label">THƯƠNG HIỆU</label>
           <select v-model="thuongHieuChon" class="form-select">
             <option value="">Tất cả thương hiệu</option>
@@ -868,41 +882,14 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 2. HÀNG 5 THẺ KPI CÓ NÚT CHI TIẾT (ẢNH 1) -->
-    <div class="kpi-grid">
-      <!-- Card 1: Doanh thu thực tế -->
-      <div
-        class="kpi-card kpi-green"
-        :class="{ 'is-active': activeKpi === 'DOANH_THU_THUC_TE' }"
-        @click="toggleKpi('DOANH_THU_THUC_TE')"
-      >
-        <div class="kpi-top">
-          <div class="kpi-icon icon-green">
-            <i class="bi bi-graph-up-arrow"></i>
-          </div>
-          <button type="button" class="kpi-toggle-btn">
-            <i class="bi" :class="activeKpi === 'DOANH_THU_THUC_TE' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-          </button>
-        </div>
-        <div class="kpi-body">
-          <div class="kpi-value text-green">{{ formatVnd(tongQuanData.doanhThu) }}</div>
-          <div class="kpi-title">Doanh thu thực tế</div>
-        </div>
-      </div>
-
-      <!-- Card 2: Doanh thu dự kiến -->
-      <div
-        class="kpi-card kpi-amber"
-        :class="{ 'is-active': activeKpi === 'DOANH_THU_DU_KIEN' }"
-        @click="toggleKpi('DOANH_THU_DU_KIEN')"
-      >
+    <!-- 2. HÀNG 6 THẺ KPI -->
+    <div class="kpi-grid kpi-grid-6">
+      <!-- Card 1: Doanh thu dự kiến -->
+      <div class="kpi-card kpi-amber is-static">
         <div class="kpi-top">
           <div class="kpi-icon icon-amber">
             <i class="bi bi-clock-history"></i>
           </div>
-          <button type="button" class="kpi-toggle-btn">
-            <i class="bi" :class="activeKpi === 'DOANH_THU_DU_KIEN' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-          </button>
         </div>
         <div class="kpi-body">
           <div class="kpi-value text-amber">{{ formatVnd(tongQuanData.doanhThuDuKien) }}</div>
@@ -910,49 +897,51 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Card 3: Tiền mặt & Chuyển khoản -->
-      <div
-        class="kpi-card kpi-blue"
-        :class="{ 'is-active': activeKpi === 'TIEN_MAT_CHUYEN_KHOAN' }"
-        @click="toggleKpi('TIEN_MAT_CHUYEN_KHOAN')"
-      >
+      <!-- Card 2: Doanh thu thực tế -->
+      <div class="kpi-card kpi-green is-static">
         <div class="kpi-top">
-          <div class="kpi-icon icon-blue">
-            <i class="bi bi-wallet2"></i>
+          <div class="kpi-icon icon-green">
+            <i class="bi bi-graph-up-arrow"></i>
           </div>
-          <button type="button" class="kpi-toggle-btn">
-            <i class="bi" :class="activeKpi === 'TIEN_MAT_CHUYEN_KHOAN' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-          </button>
         </div>
         <div class="kpi-body">
-          <div class="kpi-value text-blue">{{ formatVnd(Number(tongQuanData.tienMat || 0) + Number(tongQuanData.tienChuyenKhoan || 0)) }}</div>
-          <div class="kpi-title">Tiền mặt &amp; Chuyển khoản</div>
-          <div class="kpi-split">
-            <div class="kpi-dual-row">
-              <span class="label"><i class="bi bi-cash"></i> Tiền mặt</span>
-              <span class="val">{{ formatVnd(tongQuanData.tienMat) }}</span>
-            </div>
-            <div class="kpi-dual-row">
-              <span class="label"><i class="bi bi-credit-card"></i> Chuyển khoản</span>
-              <span class="val">{{ formatVnd(tongQuanData.tienChuyenKhoan) }}</span>
-            </div>
-          </div>
+          <div class="kpi-value text-green">{{ formatVnd(tongQuanData.doanhThu) }}</div>
+          <div class="kpi-title">Doanh thu thực tế</div>
         </div>
       </div>
 
-      <!-- Card 4: Tổng đơn hàng -->
-      <div
-        class="kpi-card kpi-purple"
-        :class="{ 'is-active': activeKpi === 'TONG_DON_HANG' }"
-        @click="toggleKpi('TONG_DON_HANG')"
-      >
+      <!-- Card 3: Tiền mặt -->
+      <div class="kpi-card kpi-blue is-static">
+        <div class="kpi-top">
+          <div class="kpi-icon icon-blue">
+            <i class="bi bi-cash"></i>
+          </div>
+        </div>
+        <div class="kpi-body">
+          <div class="kpi-value text-blue">{{ formatVnd(tongQuanData.tienMat) }}</div>
+          <div class="kpi-title">Tiền mặt</div>
+        </div>
+      </div>
+
+      <!-- Card 4: Chuyển khoản -->
+      <div class="kpi-card kpi-blue is-static">
+        <div class="kpi-top">
+          <div class="kpi-icon icon-blue">
+            <i class="bi bi-credit-card"></i>
+          </div>
+        </div>
+        <div class="kpi-body">
+          <div class="kpi-value text-blue">{{ formatVnd(tongQuanData.tienChuyenKhoan) }}</div>
+          <div class="kpi-title">Chuyển khoản</div>
+        </div>
+      </div>
+
+      <!-- Card 5: Tổng đơn hàng -->
+      <div class="kpi-card kpi-purple is-static">
         <div class="kpi-top">
           <div class="kpi-icon icon-purple">
             <i class="bi bi-cart3"></i>
           </div>
-          <button type="button" class="kpi-toggle-btn">
-            <i class="bi" :class="activeKpi === 'TONG_DON_HANG' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
-          </button>
         </div>
         <div class="kpi-body">
           <div class="kpi-value text-purple">{{ tongQuanData.soDon }}</div>
@@ -960,7 +949,7 @@ onMounted(async () => {
         </div>
       </div>
 
-      <!-- Card 5: Sản phẩm đã bán -->
+      <!-- Card 6: Sản phẩm đã bán -->
       <div
         class="kpi-card kpi-orange"
         :class="{ 'is-active': activeKpi === 'SAN_PHAM_DA_BAN' }"
@@ -1363,6 +1352,7 @@ onMounted(async () => {
           v-else
           :labels="chartLabels"
           :values="chartValues"
+          :tooltips="chartTooltips"
           :color="chartField === 'soLuongBan' ? '#8b5cf6' : '#16a34a'"
           :currency="chartField === 'doanhThu'"
           :height="260"
@@ -2180,6 +2170,9 @@ onMounted(async () => {
   border-color: #3b82f6;
   box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
 }
+.filter-inputs-grid .form-select {
+  padding-right: 32px;
+}
 
 .search-input-wrap {
   position: relative;
@@ -2197,6 +2190,8 @@ onMounted(async () => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  width: auto;
+  min-width: max-content;
   height: 38px;
   padding: 0 14px;
   background: #ffffff;
@@ -2297,6 +2292,16 @@ onMounted(async () => {
   gap: 16px;
   margin-bottom: 20px;
 }
+.kpi-grid.kpi-grid-6 {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.kpi-card.is-static {
+  cursor: default;
+}
+.kpi-card.is-static:hover {
+  transform: none;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
 .kpi-card {
   position: relative;
   background: #ffffff;
@@ -2309,6 +2314,8 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  min-width: 0;
+  overflow: hidden;
   min-height: 142px;
 }
 .kpi-card:hover {
@@ -2440,12 +2447,13 @@ onMounted(async () => {
 }
 
 .kpi-value {
-  font-size: 21px;
+  font-size: clamp(14px, 1.3vw, 20px);
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.25;
   color: #0f172a;
   font-family: var(--font-display, inherit);
+  overflow-wrap: anywhere;
 }
 .text-green { color: #059669; }
 .text-amber { color: #d97706; }
@@ -3187,6 +3195,8 @@ onMounted(async () => {
   border: 1px solid #e2e8f0;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
   margin-bottom: 20px;
+  min-width: 0;
+  max-width: 100%;
 }
 .ss-loading,
 .ss-empty {
@@ -3247,21 +3257,31 @@ onMounted(async () => {
 /* -------------------------------------------------------------
    RESPONSIVE
 ------------------------------------------------------------- */
-@media (max-width: 1200px) {
-  .kpi-grid {
-    grid-template-columns: repeat(3, 1fr);
+@media (max-width: 1380px) {
+  .kpi-grid,
+  .kpi-grid.kpi-grid-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+@media (max-width: 1200px) {
   .charts-two-col-grid {
     grid-template-columns: 1fr;
   }
 }
-@media (max-width: 768px) {
-  .kpi-grid {
-    grid-template-columns: 1fr;
+@media (max-width: 960px) {
+  .kpi-grid,
+  .kpi-grid.kpi-grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .filter-inputs-grid {
     flex-direction: column;
     align-items: stretch;
+  }
+}
+@media (max-width: 576px) {
+  .kpi-grid,
+  .kpi-grid.kpi-grid-6 {
+    grid-template-columns: 1fr;
   }
 }
 </style>

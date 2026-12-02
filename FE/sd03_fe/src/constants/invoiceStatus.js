@@ -99,8 +99,7 @@ export const isTerminal = (invoice) =>
 
 export const trangThaiTiepTheoOf = (invoice) => {
   if (!invoice) return []
-  if (invoice.trangThai === 'Đã hoàn thành' || invoice.maTrangThai === 'DA_HOAN_THANH') return []
-  if (Array.isArray(invoice.trangThaiTiepTheo)) {
+  if (Array.isArray(invoice.trangThaiTiepTheo) && invoice.trangThaiTiepTheo.length > 0) {
     return invoice.trangThaiTiepTheo
   }
   const meta = loaiDonMeta(invoice)

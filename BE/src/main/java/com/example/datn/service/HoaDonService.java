@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -61,6 +62,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class HoaDonService {
+    @Autowired(required = false)
+    private CauHinhPhiShipService cauHinhPhiShipService;
+
+    private BigDecimal layMucFreeship() {
+        return cauHinhPhiShipService != null
+                ? cauHinhPhiShipService.getFreeshipThreshold()
+                : CauHinhPhiShipService.DEFAULT_FREESHIP_THRESHOLD;
+    }
+
     private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(HoaDonService.class);
     private static final Pattern TEN_KHACH_HANG_HOP_LE = Pattern.compile("^[\\p{L}\\s.'-]+$");
     private static final Pattern SO_DIEN_THOAI_HOP_LE = Pattern.compile("^0\\d{9,10}$");
@@ -98,9 +108,9 @@ public class HoaDonService {
         TRANSITION_MAP.put("CHO_GIAO_HANG", List.of("DANG_GIAO_HANG", "DA_HUY", "CHO_HOAN_TIEN"));
         TRANSITION_MAP.put("DANG_GIAO_HANG", List.of("DA_GIAO_HANG", "GIAO_HANG_THAT_BAI", "CHO_HOAN_TIEN"));
         TRANSITION_MAP.put("DA_GIAO_HANG", List.of("DA_HOAN_THANH", "CHO_HOAN_TIEN"));
-        TRANSITION_MAP.put("DA_HOAN_THANH", List.of());
-        TRANSITION_MAP.put("GIAO_HANG_THAT_BAI", List.of("CHO_HOAN_TIEN", "DA_HOAN_TIEN", "DA_HUY"));
-        TRANSITION_MAP.put("CHO_HOAN_TIEN", List.of("DA_HOAN_TIEN"));
+        TRANSITION_MAP.put("DA_HOAN_THANH", List.of("DA_HOAN_TIEN", "CHO_HOAN_TIEN"));
+        TRANSITION_MAP.put("GIAO_HANG_THAT_BAI", List.of("DANG_GIAO_HANG", "CHO_HOAN_TIEN", "DA_HUY"));
+        TRANSITION_MAP.put("CHO_HOAN_TIEN", List.of("DA_HOAN_TIEN", "DA_HUY"));
         TRANSITION_MAP.put("DA_HUY", List.of());
         TRANSITION_MAP.put("DA_HOAN_TIEN", List.of());
     }
@@ -110,8 +120,8 @@ public class HoaDonService {
         TRANSITION_MAP_POS.put("CHO_XAC_NHAN",
                 List.of("DA_XAC_NHAN", "DA_HOAN_THANH", "DA_HUY", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"));
         TRANSITION_MAP_POS.put("DA_XAC_NHAN", List.of("DA_HOAN_THANH", "DA_HUY", "CHO_HOAN_TIEN"));
-        TRANSITION_MAP_POS.put("DA_HOAN_THANH", List.of());
-        TRANSITION_MAP_POS.put("CHO_HOAN_TIEN", List.of("DA_HOAN_TIEN"));
+        TRANSITION_MAP_POS.put("DA_HOAN_THANH", List.of("DA_HOAN_TIEN", "CHO_HOAN_TIEN"));
+        TRANSITION_MAP_POS.put("CHO_HOAN_TIEN", List.of("DA_HOAN_TIEN", "DA_HUY"));
         TRANSITION_MAP_POS.put("DA_HUY", List.of());
         TRANSITION_MAP_POS.put("DA_HOAN_TIEN", List.of());
     }
@@ -254,18 +264,11 @@ public class HoaDonService {
         BigDecimal tongHang = h.getTongTien() != null ? h.getTongTien().subtract(phiShip) : BigDecimal.ZERO;
 
         java.time.format.DateTimeFormatter dtf = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/yyyy");
-        java.time.LocalDateTime thoiDiemDat = h.getNgayTao() != null ? h.getNgayTao()
-                : (h.getNgayCapNhat() != null ? h.getNgayCapNhat() : java.time.LocalDateTime.now());
-        String ngayTao = thoiDiemDat.format(dtf);
-        String sdt = !isBlank(h.getSoDienThoaiKhachHang()) ? h.getSoDienThoaiKhachHang().trim()
-                : (h.getKhachHang() != null && !isBlank(h.getKhachHang().getSoDienThoai())
-                        ? h.getKhachHang().getSoDienThoai().trim()
-                        : "");
+        String ngayTao = h.getNgayTao() != null ? h.getNgayTao().format(dtf) : "";
 
         emailService.guiMailHoaDon(
                 email.trim(),
                 tenKh,
-                sdt,
                 h.getMaHoaDon(),
                 toTenTrangThai(h.getTrangThai()),
                 toTenLoaiDon(h.getLoaiDon()),
@@ -283,17 +286,13 @@ public class HoaDonService {
             return;
         try {
             String email = emailNhan;
-            if (isBlank(email) && h.getKhachHang() != null) {
-                email = h.getKhachHang().getEmail();
-            }
             if (isBlank(email) && h.getKhachHang() != null && h.getKhachHang().getId() != null) {
                 try {
                     Optional<KhachHang> khOpt = khachHangRepository.findById(h.getKhachHang().getId());
                     if (khOpt.isPresent() && !isBlank(khOpt.get().getEmail())) {
                         email = khOpt.get().getEmail().trim();
                     }
-                } catch (Exception ignored) {
-                }
+                } catch (Exception ignored) {}
             }
             if (isBlank(email) && h.getGhiChu() != null && h.getGhiChu().contains("[EMAIL:")) {
                 try {
@@ -307,13 +306,11 @@ public class HoaDonService {
             }
             if (isBlank(email) && !isBlank(h.getSoDienThoaiKhachHang())) {
                 try {
-                    Optional<KhachHang> khOpt = khachHangRepository
-                            .findFirstBySoDienThoai(h.getSoDienThoaiKhachHang().trim());
+                    Optional<KhachHang> khOpt = khachHangRepository.findFirstBySoDienThoai(h.getSoDienThoaiKhachHang().trim());
                     if (khOpt.isPresent() && !isBlank(khOpt.get().getEmail())) {
                         email = khOpt.get().getEmail().trim();
                     }
-                } catch (Exception ignored) {
-                }
+                } catch (Exception ignored) {}
             }
             if (isBlank(email)) {
                 log.info("Đơn hàng #{} không có email người nhận, bỏ qua gửi email tự động.", h.getMaHoaDon());
@@ -349,28 +346,22 @@ public class HoaDonService {
 
             java.time.format.DateTimeFormatter dtf = java.time.format.DateTimeFormatter
                     .ofPattern("HH:mm:ss dd/MM/yyyy");
-            java.time.LocalDateTime thoiDiemDat = h.getNgayTao() != null ? h.getNgayTao()
-                    : (h.getNgayCapNhat() != null ? h.getNgayCapNhat() : java.time.LocalDateTime.now());
-            String ngayTao = thoiDiemDat.format(dtf);
-            String sdt = !isBlank(h.getSoDienThoaiKhachHang()) ? h.getSoDienThoaiKhachHang().trim()
-                    : (h.getKhachHang() != null && !isBlank(h.getKhachHang().getSoDienThoai())
-                            ? h.getKhachHang().getSoDienThoai().trim()
-                            : "");
+            String ngayTao = h.getNgayTao() != null ? h.getNgayTao().format(dtf) : "";
 
             emailService.guiMailHoaDonAsync(
-                    email.trim(),
-                    tenKh,
-                    sdt,
-                    h.getMaHoaDon(),
-                    toTenTrangThai(h.getTrangThai()),
-                    toTenLoaiDon(h.getLoaiDon(), h.getDiaChiNhanHang()),
-                    !isBlank(h.getDiaChiNhanHang()) ? h.getDiaChiNhanHang() : "Nhận tại quầy",
-                    nf.format(tongHang),
-                    nf.format(tienGiam),
-                    nf.format(phiShip),
-                    nf.format(tienSauGiam),
-                    ngayTao,
-                    dongList);
+                email.trim(),
+                tenKh,
+                h.getMaHoaDon(),
+                toTenTrangThai(h.getTrangThai()),
+                toTenLoaiDon(h.getLoaiDon(), h.getDiaChiNhanHang()),
+                !isBlank(h.getDiaChiNhanHang()) ? h.getDiaChiNhanHang() : "Nhận tại quầy",
+                nf.format(tongHang),
+                nf.format(tienGiam),
+                nf.format(phiShip),
+                nf.format(tienSauGiam),
+                ngayTao,
+                dongList
+            );
             log.info("Đã kích hoạt gửi email tự động cho hóa đơn #{} tới {}", h.getMaHoaDon(), email.trim());
         } catch (Exception e) {
             log.warn("Lỗi chuẩn bị gửi email tự động cho hóa đơn #{}: {}", h.getMaHoaDon(), e.getMessage());
@@ -532,8 +523,10 @@ public class HoaDonService {
     @Transactional
     public HoaDonDTO create(HoaDonRequest req) {
         kiemTraNguoiTaoHoaDon(req);
+        if (isBlank(req.getMaHoaDon()) || req.getMaHoaDon().trim().matches("^HD\\d{10,}$")) {
+            req.setMaHoaDon(taoMaHoaDonMoi());
+        }
         validateHeader(req, null);
-        phanCongNhanVienDonOnline(req);
         CaLamViecDto caDangMo = chuanBiTaoHdTaiQuay(req);
         xacDinhPhiVanChuyenOnline(req);
         PhieuGiamGia phieu = khoaVaKiemTraCoBan(req);
@@ -553,7 +546,11 @@ public class HoaDonService {
             ghiLichSuSuDung(hoaDon, phieu);
         }
         ghiLichSuCapNhat(hoaDon, req.getGhiChu());
-        if (!"CHO_THANH_TOAN".equals(hoaDon.getTrangThai())) {
+        boolean laOnline = "ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon());
+        boolean coGiaoHangPos = "TAI_QUAY_GIAO_HANG".equalsIgnoreCase(hoaDon.getLoaiDon())
+                || !isBlank(hoaDon.getDiaChiNhanHang())
+                || (hoaDon.getPhiVanChuyen() != null && hoaDon.getPhiVanChuyen().compareTo(BigDecimal.ZERO) > 0);
+        if (!"CHO_THANH_TOAN".equals(hoaDon.getTrangThai()) && (laOnline || coGiaoHangPos)) {
             guiEmailHoaDonTuDong(hoaDon, req.getEmail());
         }
         return toFullDTO(hoaDon);
@@ -561,26 +558,6 @@ public class HoaDonService {
 
     private void ghiLichSuCapNhat(HoaDon hoaDon, String ghiChu) {
         ghiLichSuCapNhat(hoaDon, ghiChu, null, null);
-    }
-
-    private void phanCongNhanVienDonOnline(HoaDonRequest req) {
-        if (!"ONLINE".equals(toMaLoaiDon(req.getLoaiDon())))
-            return;
-        List<NhanVien> nhanViens = nhanVienRepository.findActiveOrderAssignees();
-        if (nhanViens.isEmpty()) {
-            // Đơn online vẫn được phép đặt; để trống nhân viên để cửa hàng phân công sau.
-            req.setIdNhanVien(null);
-            return;
-        }
-        Map<Long, Long> soDonDangXuLy = new HashMap<>();
-        for (Object[] row : hoaDonRepository.countOpenOrdersByEmployee()) {
-            soDonDangXuLy.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
-        }
-        NhanVien nhanDon = nhanViens.stream()
-                .min(Comparator.comparingLong((NhanVien n) -> soDonDangXuLy.getOrDefault(n.getId(), 0L))
-                        .thenComparing(NhanVien::getId))
-                .orElseThrow();
-        req.setIdNhanVien(nhanDon.getId());
     }
 
     private void kiemTraNguoiTaoHoaDon(HoaDonRequest req) {
@@ -655,6 +632,10 @@ public class HoaDonService {
             throw new IllegalArgumentException(
                     "Hãy sử dụng PUT /api/hoa-don/{id}/trang-thai để đổi trạng thái hóa đơn");
         }
+        List<ChiTietHoaDon> chiTietHienTai = chiTietHoaDonRepository.findByHoaDonId(hoaDon.getId());
+        if (!chiTietHienTai.isEmpty() && sanPhamTrongDonBiThayDoi(chiTietHienTai, req.getChiTiet())) {
+            throw new IllegalArgumentException("Không được chỉnh sửa danh sách sản phẩm trong hóa đơn");
+        }
         if (req.getToProvinceId() == null && hoaDon.getToProvinceId() != null) {
             req.setToProvinceId(hoaDon.getToProvinceId());
             req.setToDistrictId(hoaDon.getToDistrictId());
@@ -669,6 +650,16 @@ public class HoaDonService {
                 req.setToDistrictId(1);
             if (isBlank(req.getToWardCode()))
                 req.setToWardCode("001");
+        }
+        if ("ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon()) && req.getIdNhanVien() == null) {
+            if (hoaDon.getNhanVien() != null) {
+                req.setIdNhanVien(hoaDon.getNhanVien().getId());
+            } else {
+                Long idNv = idNhanVienSession();
+                if (idNv != null) {
+                    req.setIdNhanVien(idNv);
+                }
+            }
         }
         fillHeader(hoaDon, req);
         PhieuGiamGia phieu = khoaVaKiemTraCoBan(req);
@@ -700,6 +691,33 @@ public class HoaDonService {
         ghiLichSuCapNhat(hoaDon, req.getGhiChu(), tienSauGiamCu, tienSauGiamMoi);
         guiEmailHoaDonTuDong(hoaDon, req != null ? req.getEmail() : null);
         return toFullDTO(hoaDon);
+    }
+
+    private boolean sanPhamTrongDonBiThayDoi(List<ChiTietHoaDon> cu, List<ChiTietHoaDonRequest> moi) {
+        if (moi == null || moi.size() != cu.size()) {
+            return true;
+        }
+        List<ChiTietHoaDon> sortedCu = cu.stream()
+                .sorted(java.util.Comparator.comparing(c -> c.getSanPhamChiTiet().getId()))
+                .toList();
+        List<ChiTietHoaDonRequest> sortedMoi = moi.stream()
+                .sorted(java.util.Comparator.comparing(
+                        ChiTietHoaDonRequest::getIdSanPhamChiTiet,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .toList();
+        for (int i = 0; i < sortedCu.size(); i++) {
+            ChiTietHoaDon o = sortedCu.get(i);
+            ChiTietHoaDonRequest n = sortedMoi.get(i);
+            Long oldSpctId = o.getSanPhamChiTiet() != null ? o.getSanPhamChiTiet().getId() : null;
+            if (!java.util.Objects.equals(oldSpctId, n.getIdSanPhamChiTiet())
+                    || !java.util.Objects.equals(o.getSoLuong(), n.getSoLuong())) {
+                return true;
+            }
+            if (n.getDonGia() != null && o.getDonGia() != null && n.getDonGia().compareTo(o.getDonGia()) != 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void ghiLichSuCapNhat(HoaDon hoaDon, String ghiChu, BigDecimal tienCu, BigDecimal tienMoi) {
@@ -779,17 +797,11 @@ public class HoaDonService {
         if (maMoi.equals(maHienTai)) {
             throw new IllegalArgumentException("Trạng thái không thay đổi");
         }
-        if ("DA_HUY".equals(maMoi) && !"CHO_XAC_NHAN".equals(maHienTai) && !"DA_XAC_NHAN".equals(maHienTai) && !"GIAO_HANG_THAT_BAI".equals(maHienTai)) {
+        if ("DA_HUY".equals(maMoi) && !"CHO_XAC_NHAN".equals(maHienTai) && !"DA_XAC_NHAN".equals(maHienTai)) {
             throw new IllegalArgumentException("Đơn hàng đã được xác nhận, không thể hủy đơn.");
         }
-        if ("GIAO_HANG_THAT_BAI".equals(maHienTai)) {
-            boolean daTT = daThanhToanTruoc(hoaDon);
-            if (daTT && "DA_HUY".equals(maMoi)) {
-                throw new IllegalArgumentException("Đơn hàng đã thanh toán trước, khi giao thất bại cần chuyển sang hoàn tiền cho khách.");
-            }
-            if (!daTT && ("CHO_HOAN_TIEN".equals(maMoi) || "DA_HOAN_TIEN".equals(maMoi))) {
-                throw new IllegalArgumentException("Đơn hàng thanh toán khi nhận hàng (COD) chưa thu tiền, không thể hoàn tiền.");
-            }
+        if (("CHO_HOAN_TIEN".equals(maMoi) || "DA_HOAN_TIEN".equals(maMoi)) && laDonCOD(hoaDon)) {
+            throw new IllegalArgumentException("Hóa đơn thanh toán khi nhận hàng (COD) không hỗ trợ hoàn tiền.");
         }
         List<String> choPhep = chonBangChuyenTrangThai(hoaDon).getOrDefault(maHienTai, List.of());
         if (!choPhep.contains(maMoi)) {
@@ -816,9 +828,15 @@ public class HoaDonService {
         boolean laLanThatBaiThuBa = "GIAO_HANG_THAT_BAI".equals(maMoi)
                 && lichSuHoaDonRepository.countByHoaDonIdAndTrangThai(id,
                         "GIAO_HANG_THAT_BAI") >= SO_LAN_GIAO_THAT_BAI_TU_DONG_HUY - 1;
-        if (("DA_HUY".equals(maMoi) || "DA_HOAN_TIEN".equals(maMoi) || "CHO_HOAN_TIEN".equals(maMoi) || "GIAO_HANG_THAT_BAI".equals(maMoi))
+        if (("DA_HUY".equals(maMoi) || "DA_HOAN_TIEN".equals(maMoi) || "CHO_HOAN_TIEN".equals(maMoi))
                 && daTruKho(hoaDon)) {
             hoanTonKho(id);
+        }
+        if (hoaDon.getNhanVien() == null) {
+            Long idNv = idNhanVienSession();
+            if (idNv != null) {
+                nhanVienRepository.findById(idNv).ifPresent(hoaDon::setNhanVien);
+            }
         }
         hoaDon.setTrangThai(maMoi);
         hoaDon.setNguoiCapNhat(nguoiCapNhatHienTai());
@@ -842,16 +860,17 @@ public class HoaDonService {
             lichSuSuDungRepository.deleteByHoaDonId(hoaDon.getId());
         }
         if (laLanThatBaiThuBa) {
-            hoaDon.setTrangThai("CHO_HOAN_TIEN");
+            hoaDon.setTrangThai("DA_HUY");
             hoaDon.setNguoiCapNhat(nguoiCapNhatHienTai());
             hoaDon.setNgayCapNhat(LocalDateTime.now());
             saved = hoaDonRepository.save(hoaDon);
+            // Giao thất bại lần thứ ba tự hủy đơn; hoàn tồn đúng một lần.
             hoanTonKho(id);
             ghiLichSuTrangThai(
                     saved,
                     "GIAO_HANG_THAT_BAI",
-                    "CHO_HOAN_TIEN",
-                    "Tự động chuyển sang Chờ hoàn tiền sau " + SO_LAN_GIAO_THAT_BAI_TU_DONG_HUY + " lần giao hàng thất bại",
+                    "DA_HUY",
+                    "Tự động hủy sau " + SO_LAN_GIAO_THAT_BAI_TU_DONG_HUY + " lần giao hàng thất bại",
                     "Hệ thống");
         }
         guiEmailHoaDonTuDong(saved, null);
@@ -909,6 +928,15 @@ public class HoaDonService {
         }
         Object principal = auth.getPrincipal();
         if (principal instanceof Long id) {
+            boolean laKhachHang = auth.getAuthorities().stream()
+                    .anyMatch(a -> "ROLE_KHACH_HANG".equals(a.getAuthority()));
+            if (laKhachHang) {
+                Optional<KhachHang> khOpt = khachHangRepository.findById(id);
+                if (khOpt.isPresent()) {
+                    KhachHang kh = khOpt.get();
+                    return !isBlank(kh.getTenKhachHang()) ? kh.getTenKhachHang() : "Khách hàng #" + id;
+                }
+            }
             Optional<NhanVien> nvOpt = nhanVienRepository.findById(id);
             if (nvOpt.isPresent()) {
                 NhanVien nv = nvOpt.get();
@@ -1001,10 +1029,15 @@ public class HoaDonService {
     public FormDataResponse formData() {
         List<FormDataResponse.KhachHangOption> khachHangs = khachHangRepository.findAll().stream()
                 .map(k -> new FormDataResponse.KhachHangOption(
-                        k.getId(), k.getTenKhachHang(), k.getSoDienThoai(), k.getEmail(), k.getTrangThai()))
+                        k.getId(), k.getTenKhachHang(), k.getSoDienThoai(), k.getTrangThai()))
                 .toList();
         List<FormDataResponse.NhanVienOption> nhanViens = nhanVienRepository.findAll().stream()
-                .map(n -> new FormDataResponse.NhanVienOption(n.getId(), n.getTenTaiKhoan()))
+                .map(n -> new FormDataResponse.NhanVienOption(
+                        n.getId(),
+                        n.getTenTaiKhoan(),
+                        n.getVaiTro() != null ? n.getVaiTro().getMaVaiTro() : "STAFF",
+                        n.getTrangThai()
+                ))
                 .toList();
         List<FormDataResponse.PhuongThucOption> phuongThucs = phuongThucThanhToanRepository.findAll().stream()
                 .map(p -> new FormDataResponse.PhuongThucOption(p.getId(), p.getTenPhuongThuc()))
@@ -1141,7 +1174,7 @@ public class HoaDonService {
             throw new IllegalArgumentException(
                     "Tên khách hàng quá độ dài tối đa (" + TEN_TOI_DA + " ký tự)");
         }
-        if (!TEN_KHACH_HANG_HOP_LE.matcher(ten).matches()) {
+        if (req.getIdKhachHang() == null && !TEN_KHACH_HANG_HOP_LE.matcher(ten).matches()) {
             throw new IllegalArgumentException("Tên khách hàng chứa ký tự không hợp lệ");
         }
         boolean isTaiQuay = "TAI_QUAY".equals(toMaLoaiDon(req.getLoaiDon()))
@@ -1203,7 +1236,8 @@ public class HoaDonService {
                 .map(d -> (d.getDonGia() != null ? d.getDonGia() : BigDecimal.ZERO)
                         .multiply(BigDecimal.valueOf(d.getSoLuong() != null ? d.getSoLuong() : 1)))
                 .reduce(BigDecimal.ZERO, BigDecimal::add) : BigDecimal.ZERO;
-        if (tienHangTam.compareTo(BigDecimal.valueOf(10000000)) >= 0
+        BigDecimal mucFreeship = layMucFreeship();
+        if (mucFreeship.compareTo(BigDecimal.ZERO) > 0 && tienHangTam.compareTo(mucFreeship) >= 0
                 || (req.getPhiVanChuyen() != null && req.getPhiVanChuyen().compareTo(BigDecimal.ZERO) == 0)) {
             req.setPhiVanChuyen(BigDecimal.ZERO);
             return;
@@ -1287,7 +1321,7 @@ public class HoaDonService {
                 : null);
         if (hoaDon.getKhachHang() == null && !isBlank(req.getSoDienThoaiKhachHang())) {
             khachHangRepository.findFirstBySoDienThoai(req.getSoDienThoaiKhachHang().trim())
-                    .ifPresent(hoaDon::setKhachHang);
+                .ifPresent(hoaDon::setKhachHang);
         }
         hoaDon.setNhanVien(req.getIdNhanVien() != null
                 ? nhanVienRepository.findById(req.getIdNhanVien())
@@ -1444,8 +1478,13 @@ public class HoaDonService {
                 .map(DongTinh::thanhTien)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // Chính sách Free Ship cho đơn hàng có tổng tiền hàng >= 10.000.000đ
-        if (tongTienHang.compareTo(BigDecimal.valueOf(10000000)) >= 0) {
+        // Chính sách Free Ship theo cấu hình mốc đơn hàng miễn phí vận chuyển (không ghi đè khi nhân viên nhập tay ở POS giao hàng)
+        BigDecimal mucFreeship = layMucFreeship();
+        boolean apDungFreeshipTuDong = req == null
+                || isBlank(req.getLoaiDon())
+                || "ONLINE".equalsIgnoreCase(toMaLoaiDon(req.getLoaiDon()))
+                || req.getPhiVanChuyen() == null;
+        if (apDungFreeshipTuDong && mucFreeship.compareTo(BigDecimal.ZERO) > 0 && tongTienHang.compareTo(mucFreeship) >= 0) {
             hoaDon.setPhiVanChuyen(BigDecimal.ZERO);
             if (req != null) {
                 req.setPhiVanChuyen(BigDecimal.ZERO);
@@ -1460,11 +1499,9 @@ public class HoaDonService {
         hoaDon.setTienSauGiamGia(tong.subtract(giam));
         PhieuGiamGia phieu = hoaDon.getPhieuGiamGia();
         if (phieu != null) {
-            hoaDon.setDotGiamGia(phieu.getDotGiamGia());
             hoaDon.setTenGiamGiaUngDung(
                     PhieuGiamGiaUtil.tenHienThi(phieu.getLoaiGiamGia(), phieu.getGiaTriGiam()));
         } else {
-            hoaDon.setDotGiamGia(null);
             hoaDon.setTenGiamGiaUngDung(null);
         }
         return dong;
@@ -1586,21 +1623,43 @@ public class HoaDonService {
         }
     }
 
+    private List<ChiTietHoaDon> gopDongChiTiet(HoaDon hoaDon, List<DongTinh> dong, boolean macDinhTrangThai) {
+        Map<Long, ChiTietHoaDon> bySpct = new LinkedHashMap<>();
+        for (DongTinh d : dong) {
+            Long spctId = d.spct() != null ? d.spct().getId() : null;
+            ChiTietHoaDon existing = spctId != null ? bySpct.get(spctId) : null;
+            if (existing != null) {
+                int tongSl = (existing.getSoLuong() != null ? existing.getSoLuong() : 0) + d.req().getSoLuong();
+                BigDecimal tongThanhTien = (existing.getThanhTien() != null ? existing.getThanhTien() : BigDecimal.ZERO)
+                        .add(d.thanhTien());
+                existing.setSoLuong(tongSl);
+                existing.setThanhTien(tongThanhTien);
+                if (tongSl > 0) {
+                    existing.setDonGia(tongThanhTien.divide(BigDecimal.valueOf(tongSl), 0, RoundingMode.HALF_UP));
+                }
+                if (existing.getGhiChu() == null && !isBlank(d.req().getGhiChu())) {
+                    existing.setGhiChu(d.req().getGhiChu().trim());
+                }
+            } else {
+                ChiTietHoaDon e = new ChiTietHoaDon();
+                e.setHoaDon(hoaDon);
+                e.setSanPhamChiTiet(d.spct());
+                e.setSoLuong(d.req().getSoLuong());
+                e.setDonGia(d.donGia());
+                e.setThanhTien(d.thanhTien());
+                e.setGhiChu(blankToNull(d.req().getGhiChu()));
+                e.setTrangThai(macDinhTrangThai || d.req().getTrangThai() == null || d.req().getTrangThai());
+                bySpct.put(spctId, e);
+            }
+        }
+        return new ArrayList<>(bySpct.values());
+    }
+
     private void luuCacDong(HoaDon hoaDon, List<DongTinh> dong, HoaDonRequest req) {
-        List<ChiTietHoaDon> entities = new ArrayList<>();
+        List<ChiTietHoaDon> entities = gopDongChiTiet(hoaDon, dong, false);
         Long idKhachHang = req != null && req.getIdKhachHang() != null ? req.getIdKhachHang()
                 : (hoaDon.getKhachHang() != null ? hoaDon.getKhachHang().getId() : null);
         for (DongTinh d : dong) {
-            ChiTietHoaDon e = new ChiTietHoaDon();
-            e.setHoaDon(hoaDon);
-            e.setSanPhamChiTiet(d.spct());
-            e.setSoLuong(d.req().getSoLuong());
-            e.setDonGia(d.donGia());
-            e.setThanhTien(d.thanhTien());
-            e.setGhiChu(blankToNull(d.req().getGhiChu()));
-            e.setTrangThai(d.req().getTrangThai() == null || d.req().getTrangThai());
-            entities.add(e);
-
             // Đơn ONLINE (COD và VNPAY CHO_THANH_TOAN): KHÔNG giữ chỗ và KHÔNG trừ kho lúc
             // tạo đơn.
             // Chỉ đơn TẠI QUẦY (bán trực tiếp) mới trừ kho ngay lập tức.
@@ -1627,7 +1686,6 @@ public class HoaDonService {
                 }
             }
         }
-        chiTietHoaDonRepository.saveAll(entities);
         chiTietHoaDonRepository.saveAllAndFlush(entities);
     }
 
@@ -1697,8 +1755,6 @@ public class HoaDonService {
                         : (h.getPhieuGiamGia() != null ? h.getPhieuGiamGia().getTenPhieuGiamGia() : null))
                 .loaiGiamGia(h.getPhieuGiamGia() != null ? h.getPhieuGiamGia().getLoaiGiamGia() : null)
                 .giaTriGiam(h.getPhieuGiamGia() != null ? h.getPhieuGiamGia().getGiaTriGiam() : null)
-                .idDotGiamGia(h.getDotGiamGia() != null ? h.getDotGiamGia().getId() : null)
-                .tenDotGiamGia(h.getDotGiamGia() != null ? h.getDotGiamGia().getTenDotGiamGia() : null)
                 .tienGiam(h.getTienGiam())
                 .tenGiamGiaUngDung(h.getTenGiamGiaUngDung())
                 .toProvinceId(h.getToProvinceId())
@@ -1718,54 +1774,36 @@ public class HoaDonService {
         return dto;
     }
 
+    public static boolean laDonCOD(HoaDon hoaDon) {
+        if (hoaDon == null) {
+            return false;
+        }
+        if (hoaDon.getPhuongThucThanhToan() != null) {
+            String ma = hoaDon.getPhuongThucThanhToan().getMaPhuongThuc();
+            String ten = hoaDon.getPhuongThucThanhToan().getTenPhuongThuc();
+            Long id = hoaDon.getPhuongThucThanhToan().getId();
+            if (id != null && (id == 1L || id == 11L)) {
+                return true;
+            }
+            if (ma != null && ma.toUpperCase().contains("COD")) {
+                return true;
+            }
+            if (ten != null && (ten.toUpperCase().contains("COD") || ten.toUpperCase().contains("KHI NHẬN HÀNG"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private List<String> tenTrangThaiTiepTheo(HoaDon h) {
         if (!laLoaiDonHopLe(h)) {
             return List.of();
         }
-        List<String> raw = chonBangChuyenTrangThai(h).getOrDefault(h.getTrangThai(), List.of());
-        if ("GIAO_HANG_THAT_BAI".equals(h.getTrangThai())) {
-            boolean daTT = daThanhToanTruoc(h);
-            if (daTT) {
-                // Đã thanh toán trước (VNPAY / CK / Tại quầy): BẮT BUỘC hoàn tiền
-                raw = List.of("CHO_HOAN_TIEN", "DA_HOAN_TIEN");
-            } else {
-                // Đơn COD tiền mặt chưa thanh toán: Giao thất bại là KẾT THÚC LUÔN (Terminal State).
-                // Hàng hoàn về kho, tự động hoàn tồn kho, không cần thêm nút thao tác nào nữa.
-                raw = List.of();
-            }
-        }
-        return raw.stream()
+        boolean isCod = laDonCOD(h);
+        return chonBangChuyenTrangThai(h).getOrDefault(h.getTrangThai(), List.of()).stream()
+                .filter(ma -> !isCod || (!"CHO_HOAN_TIEN".equals(ma) && !"DA_HOAN_TIEN".equals(ma)))
                 .map(HoaDonService::toTenTrangThai)
                 .toList();
-    }
-
-    public boolean daThanhToanTruoc(HoaDon h) {
-        if (h == null) return false;
-        String loaiDon = h.getLoaiDon();
-        boolean coGiaoHang = !isBlank(h.getDiaChiNhanHang())
-                && !"Nhận tại quầy".equalsIgnoreCase(h.getDiaChiNhanHang().trim())
-                || (h.getPhiVanChuyen() != null && h.getPhiVanChuyen().compareTo(BigDecimal.ZERO) > 0)
-                || "TAI_QUAY_GIAO_HANG".equalsIgnoreCase(loaiDon)
-                || "ONLINE".equalsIgnoreCase(loaiDon);
-
-        PhuongThucThanhToan pt = h.getPhuongThucThanhToan();
-        String pttt = pt != null ? (pt.getTenPhuongThuc() + "").toUpperCase() : "";
-        String maPttt = pt != null ? (pt.getMaPhuongThuc() + "").toUpperCase() : "";
-        Long idPt = pt != null ? pt.getId() : null;
-
-        boolean isVnPay = pttt.contains("VNPAY") || maPttt.contains("VNPAY") || (idPt != null && idPt == 4);
-        boolean isChuyenKhoan = pttt.contains("CHUYỂN KHOẢN") || pttt.contains("CHUYEN_KHOAN") || maPttt.contains("CHUYEN_KHOAN") || (idPt != null && idPt == 2);
-        boolean isCashCod = pttt.contains("COD") || pttt.contains("TIỀN MẶT") || pttt.contains("KHI NHẬN HÀNG") || maPttt.contains("COD") || maPttt.contains("TM") || (idPt != null && (idPt == 11 || idPt == 1 || idPt == 19));
-
-        if ((isVnPay || isChuyenKhoan) && !isCashCod) {
-            return true;
-        }
-
-        if (!coGiaoHang) {
-            return true;
-        }
-
-        return false;
     }
 
     private ChiTietHoaDonDTO toLineDTO(ChiTietHoaDon e) {
@@ -1959,24 +1997,12 @@ public class HoaDonService {
         }
 
         if (duTonKho) {
-            // Còn đủ hàng trong kho: trừ kho thực tế
-            for (ChiTietHoaDon l : lines) {
-                if (l.getSanPhamChiTiet() == null)
-                    continue;
-                SanPhamChiTiet s = spctMap.get(l.getSanPhamChiTiet().getId());
-                if (s != null) {
-                    int ton = s.getSoLuong() != null ? s.getSoLuong() : 0;
-                    int can = l.getSoLuong() != null ? l.getSoLuong() : 0;
-                    s.setSoLuong(Math.max(0, ton - can));
-                }
-            }
-            sanPhamChiTietRepository.saveAll(spctMap.values());
-
             hoaDon.setTrangThai("CHO_XAC_NHAN");
             hoaDon.setNgayCapNhat(LocalDateTime.now());
             hoaDon.setNguoiCapNhat("VNPAY");
             HoaDon saved = hoaDonRepository.save(hoaDon);
-            ghiLichSuTrangThai(saved, tu, "CHO_XAC_NHAN", "Khách hàng thanh toán qua VNPAY thành công. Đã trừ tồn kho.",
+            ghiLichSuTrangThai(saved, tu, "CHO_XAC_NHAN",
+                    "Khách hàng thanh toán qua VNPAY thành công. Đơn chuyển sang Chờ xác nhận (chờ nhân viên xác nhận để trừ tồn kho).",
                     "VNPAY (Hệ thống)");
             guiEmailHoaDonTuDong(saved, null);
             return toFullDTO(saved);
@@ -2052,10 +2078,6 @@ public class HoaDonService {
             return false;
         }
         if ("ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon())) {
-            if (isDonVnPay(hoaDon)) {
-                return !"CHO_THANH_TOAN".equals(hoaDon.getTrangThai())
-                        && !"CHO_HOAN_TIEN".equals(hoaDon.getTrangThai());
-            }
             return TRANG_THAI_DA_TRU_KHO_ONLINE.contains(hoaDon.getTrangThai());
         }
         return true;
@@ -2133,14 +2155,26 @@ public class HoaDonService {
         return traCuuPublicDanhSach(maHoaDon).get(0);
     }
 
-    private String taoMaPosChoMoi() {
-        String base = "HD" + LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyMMddHHmmss"));
-        String code = base;
-        int i = 1;
+    private String taoMaHoaDonMoi() {
+        long max = 0;
+        for (String existing : hoaDonRepository.findMaHoaDonBatDauBangHD()) {
+            if (existing != null && existing.matches("^HD\\d{1,9}$")) {
+                long num = Long.parseLong(existing.substring(2));
+                if (num > max) {
+                    max = num;
+                }
+            }
+        }
+        long next = max + 1;
+        String code = String.format("HD%06d", next);
         while (hoaDonRepository.existsByMaHoaDon(code)) {
-            code = base + "_" + (i++);
+            code = String.format("HD%06d", ++next);
         }
         return code;
+    }
+
+    private String taoMaPosChoMoi() {
+        return taoMaHoaDonMoi();
     }
 
     @Transactional(readOnly = true)
@@ -2234,24 +2268,13 @@ public class HoaDonService {
 
         // Trừ tồn kho và lưu các dòng chi tiết
         if (!lines.isEmpty()) {
-            List<ChiTietHoaDon> entities = new ArrayList<>();
+            List<ChiTietHoaDon> entities = gopDongChiTiet(hoaDon, lines, true);
             for (DongTinh d : lines) {
-                ChiTietHoaDon e = new ChiTietHoaDon();
-                e.setHoaDon(hoaDon);
-                e.setSanPhamChiTiet(d.spct());
-                e.setSoLuong(d.req().getSoLuong());
-                e.setDonGia(d.donGia());
-                e.setThanhTien(d.thanhTien());
-                e.setGhiChu(blankToNull(d.req().getGhiChu()));
-                e.setTrangThai(true);
-                entities.add(e);
-
                 SanPhamChiTiet spct = d.spct();
                 int ton = spct.getSoLuong() != null ? spct.getSoLuong() : 0;
                 spct.setSoLuong(ton - d.req().getSoLuong());
                 sanPhamChiTietRepository.save(spct);
             }
-            chiTietHoaDonRepository.saveAll(entities);
             chiTietHoaDonRepository.saveAllAndFlush(entities);
         }
 
@@ -2311,7 +2334,9 @@ public class HoaDonService {
         hoaDon.setNguoiCapNhat(nguoiCapNhatHienTai());
         HoaDon saved = hoaDonRepository.save(hoaDon);
         ghiLichSuTrangThai(saved, tu, trangThaiMoi, "Thanh toán thành công tại quầy", tenNguoiThaoTacHienTai());
-        guiEmailHoaDonTuDong(saved, req != null ? req.getEmail() : null);
+        if (coGiaoHang) {
+            guiEmailHoaDonTuDong(saved, req != null ? req.getEmail() : null);
+        }
         return toFullDTO(saved);
     }
 }

@@ -34,22 +34,22 @@ public class GHNService {
     private static final long CACHE_TTL_MS = 5 * 60_000L;
 
     private static final String[][] DS_63_TINH = {
-        {"1", "Thành phố Hà Nội"}, {"4", "Tỉnh Cao Bằng"}, {"8", "Tỉnh Tuyên Quang"}, {"11", "Tỉnh Điện Biên"},
-        {"12", "Tỉnh Lai Châu"}, {"14", "Tỉnh Sơn La"}, {"15", "Tỉnh Lào Cai"}, {"19", "Tỉnh Thái Nguyên"},
-        {"20", "Tỉnh Lạng Sơn"}, {"22", "Tỉnh Quảng Ninh"}, {"24", "Tỉnh Bắc Ninh"}, {"25", "Tỉnh Phú Thọ"},
-        {"31", "Thành phố Hải Phòng"}, {"33", "Tỉnh Hưng Yên"}, {"37", "Tỉnh Ninh Bình"}, {"38", "Tỉnh Thanh Hóa"},
-        {"40", "Tỉnh Nghệ An"}, {"42", "Tỉnh Hà Tĩnh"}, {"44", "Tỉnh Quảng Trị"}, {"46", "Thành phố Huế"},
-        {"48", "Thành phố Đà Nẵng"}, {"51", "Tỉnh Quảng Ngãi"}, {"52", "Tỉnh Gia Lai"}, {"56", "Tỉnh Khánh Hòa"},
-        {"66", "Tỉnh Đắk Lắk"}, {"68", "Tỉnh Lâm Đồng"}, {"75", "Tỉnh Đồng Nai"}, {"79", "Thành phố Hồ Chí Minh"},
-        {"80", "Tỉnh Tây Ninh"}, {"82", "Tỉnh Đồng Tháp"}, {"86", "Tỉnh Vĩnh Long"}, {"91", "Tỉnh An Giang"},
-        {"92", "Thành phố Cần Thơ"}, {"96", "Tỉnh Cà Mau"}
-
-
-
-
-
-
-
+        {"1", "Thành phố Hà Nội"}, {"2", "Tỉnh Hà Giang"}, {"4", "Tỉnh Cao Bằng"}, {"6", "Tỉnh Bắc Kạn"},
+        {"8", "Tỉnh Tuyên Quang"}, {"10", "Tỉnh Lào Cai"}, {"11", "Tỉnh Điện Biên"}, {"12", "Tỉnh Lai Châu"},
+        {"14", "Tỉnh Sơn La"}, {"15", "Tỉnh Yên Bái"}, {"17", "Tỉnh Hoà Bình"}, {"19", "Tỉnh Thái Nguyên"},
+        {"20", "Tỉnh Lạng Sơn"}, {"22", "Tỉnh Quảng Ninh"}, {"24", "Tỉnh Bắc Giang"}, {"25", "Tỉnh Phú Thọ"},
+        {"26", "Tỉnh Vĩnh Phúc"}, {"27", "Tỉnh Bắc Ninh"}, {"30", "Tỉnh Hải Dương"}, {"31", "Thành phố Hải Phòng"},
+        {"33", "Tỉnh Hưng Yên"}, {"34", "Tỉnh Thái Bình"}, {"35", "Tỉnh Hà Nam"}, {"36", "Tỉnh Nam Định"},
+        {"37", "Tỉnh Ninh Bình"}, {"38", "Tỉnh Thanh Hóa"}, {"40", "Tỉnh Nghệ An"}, {"42", "Tỉnh Hà Tĩnh"},
+        {"44", "Tỉnh Quảng Bình"}, {"45", "Tỉnh Quảng Trị"}, {"46", "Thành phố Huế"}, {"48", "Thành phố Đà Nẵng"},
+        {"49", "Tỉnh Quảng Nam"}, {"51", "Tỉnh Quảng Ngãi"}, {"52", "Tỉnh Bình Định"}, {"54", "Tỉnh Phú Yên"},
+        {"56", "Tỉnh Khánh Hòa"}, {"58", "Tỉnh Ninh Thuận"}, {"60", "Tỉnh Bình Thuận"}, {"62", "Tỉnh Kon Tum"},
+        {"64", "Tỉnh Gia Lai"}, {"66", "Tỉnh Đắk Lắk"}, {"67", "Tỉnh Đắk Nông"}, {"68", "Tỉnh Lâm Đồng"},
+        {"70", "Tỉnh Bình Phước"}, {"72", "Tỉnh Tây Ninh"}, {"74", "Tỉnh Bình Dương"}, {"75", "Tỉnh Đồng Nai"},
+        {"77", "Tỉnh Bà Rịa - Vũng Tàu"}, {"79", "Thành phố Hồ Chí Minh"}, {"80", "Tỉnh Long An"}, {"82", "Tỉnh Tiền Giang"},
+        {"83", "Tỉnh Bến Tre"}, {"84", "Tỉnh Trà Vinh"}, {"86", "Tỉnh Vĩnh Long"}, {"87", "Tỉnh Đồng Tháp"},
+        {"89", "Tỉnh An Giang"}, {"91", "Tỉnh Kiên Giang"}, {"92", "Thành phố Cần Thơ"}, {"93", "Tỉnh Hậu Giang"},
+        {"94", "Tỉnh Sóc Trăng"}, {"95", "Tỉnh Bạc Liêu"}, {"96", "Tỉnh Cà Mau"}
     };
 
     private final GHNConfig cauHinh;
@@ -137,24 +137,22 @@ public class GHNService {
         if (cauHinh.daCauHinh()) {
             try {
                 int phi = tinhPhi(req);
-                return new ShippingFeeResponse(phi, "VND", "Phí vận chuyển được tính bởi GHN");
+                int phiTroGia = apDungChinhSachTroGia(phi, req);
+                return new ShippingFeeResponse(phiTroGia, "VND", "Phí giao hàng GHN Express (Đã trợ giá)");
             } catch (Exception ex) {
                 // GHN API timeout, lỗi token hoặc địa chỉ không khớp -> tự động chuyển sang biểu phí khu vực
             }
         }
         int phiKhuVuc = tinhPhiChuanTheoKhuVuc(req);
-        return new ShippingFeeResponse(phiKhuVuc, "VND", "Phí giao hàng GHN Express (Tính theo cự ly khu vực)");
+        return new ShippingFeeResponse(phiKhuVuc, "VND", "Phí giao hàng PolyShoes Express (Đã trợ giá)");
     }
 
-    public int tinhPhiChuanTheoKhuVuc(ShippingFeeRequest req) {
+    public int getMucTranPhiShipTheoKhuVuc(ShippingFeeRequest req) {
         String prov = req != null ? chuanHoaDiaChi(req.getToProvinceName()) : "";
         String ward = req != null ? chuanHoaDiaChi(req.getToWardName()) : "";
 
-        // 1. Xác định cước cơ bản theo khoảng cách từ kho (Bắc Từ Liêm, Hà Nội) đến tỉnh/thành đích
-        int cuocCoBan = 35000;
-
+        // 1. Hà Nội: Nội thành 20.000đ, Ngoại thành 25.000đ
         if (prov.contains("ha noi")) {
-            // Hà Nội: Kiểm tra quận/huyện nội hay ngoại thành
             boolean laNoiThanh = ward.contains("ba dinh") || ward.contains("hoan kiem")
                 || ward.contains("dong da") || ward.contains("hai ba trung")
                 || ward.contains("cau giay") || ward.contains("thanh xuan")
@@ -162,112 +160,48 @@ public class GHNService {
                 || ward.contains("nam tu liem") || ward.contains("long bien")
                 || ward.contains("bo de") || ward.contains("gia thuy") || ward.contains("ngoc lam")
                 || ward.contains("hoang mai") || ward.contains("ha dong");
+            return laNoiThanh ? 20000 : 25000;
+        }
 
-            boolean laNgoaiThanhXa = ward.contains("ba vi") || ward.contains("son tay")
-                || ward.contains("ung hoa") || ward.contains("my duc")
-                || ward.contains("chuong my") || ward.contains("thuong tin")
-                || ward.contains("phu xuyen") || ward.contains("quoc oai")
-                || ward.contains("thach that") || ward.contains("phuc tho");
-
-            if (laNoiThanh) {
-                cuocCoBan = 22000; // Nội thành Hà Nội chuẩn GHN
-            } else if (laNgoaiThanhXa) {
-                cuocCoBan = 28000; // Ngoại thành xa Hà Nội
-            } else {
-                cuocCoBan = 25000; // Ngoại thành 1 (Gia Lâm, Đông Anh, Sóc Sơn, Mê Linh, Hoài Đức...)
-            }
-        } else if (prov.contains("bac ninh") || prov.contains("hung yen")
-            || prov.contains("ha nam") || prov.contains("vinh phuc")) {
-            cuocCoBan = 28000; // Các tỉnh giáp ranh Hà Nội
-        } else if (prov.contains("hai phong") || prov.contains("hai duong")
+        // 2. Miền Bắc: 25.000đ
+        if (prov.contains("bac ninh") || prov.contains("hung yen")
+            || prov.contains("ha nam") || prov.contains("vinh phuc")
+            || prov.contains("hai phong") || prov.contains("hai duong")
             || prov.contains("quang ninh") || prov.contains("nam dinh")
             || prov.contains("ninh binh") || prov.contains("thai binh")
-            || prov.contains("phu tho") || prov.contains("thai nguyen")) {
-            cuocCoBan = 32000; // Đồng bằng sông Hồng & Duyên hải Bắc Bộ
-        } else if (prov.contains("hoa binh") || prov.contains("bac kan") || prov.contains("bac can")
+            || prov.contains("phu tho") || prov.contains("thai nguyen")
+            || prov.contains("hoa binh") || prov.contains("bac kan") || prov.contains("bac can")
             || prov.contains("lang son") || prov.contains("tuyen quang")
             || prov.contains("yen bai") || prov.contains("lao cai")
-            || prov.contains("cao bang") || prov.contains("ha giang")) {
-            cuocCoBan = 35000; // Miền núi phía Bắc
-        } else if (prov.contains("son la") || prov.contains("dien bien") || prov.contains("lai chau")) {
-            cuocCoBan = 38000; // Vùng cao Tây Bắc
-        } else if (prov.contains("thanh hoa") || prov.contains("nghe an") || prov.contains("ha tinh")) {
-            cuocCoBan = 35000; // Bắc Trung Bộ
-        } else if (prov.contains("da nang")) {
-            cuocCoBan = 36000; // TP. Đà Nẵng
-        } else if (prov.contains("quang binh") || prov.contains("quang tri")
+            || prov.contains("cao bang") || prov.contains("ha giang")
+            || prov.contains("son la") || prov.contains("dien bien") || prov.contains("lai chau")) {
+            return 25000;
+        }
+
+        // 3. Miền Trung & TP. Hồ Chí Minh: 30.000đ
+        if (prov.contains("thanh hoa") || prov.contains("nghe an") || prov.contains("ha tinh")
+            || prov.contains("da nang") || prov.contains("quang binh") || prov.contains("quang tri")
             || prov.contains("hue") || prov.contains("thua thien")
             || prov.contains("quang nam") || prov.contains("quang ngai")
             || prov.contains("binh dinh") || prov.contains("phu yen")
             || prov.contains("khanh hoa") || prov.contains("nha trang")
-            || prov.contains("ninh thuan") || prov.contains("binh thuan")) {
-            cuocCoBan = 38000; // Duyên hải Nam Trung Bộ
-        } else if (prov.contains("kon tum") || prov.contains("gia lai")
-            || prov.contains("dak lak") || prov.contains("dac lac")
-            || prov.contains("dak nong") || prov.contains("dac nong")
-            || prov.contains("lam dong") || prov.contains("da lat")) {
-            cuocCoBan = 42000; // Tây Nguyên
-        } else if (prov.contains("ho chi minh") || prov.contains("sai gon") || prov.contains("tphcm")) {
-            boolean laNgoaiThanhHcm = ward.contains("hoc mon") || ward.contains("cu chi")
-                || ward.contains("binh chanh") || ward.contains("nha be") || ward.contains("can gio");
-            cuocCoBan = laNgoaiThanhHcm ? 42000 : 38000; // TP. Hồ Chí Minh
-        } else if (prov.contains("binh duong") || prov.contains("dong nai")
-            || prov.contains("ba ria") || prov.contains("vung tau")) {
-            cuocCoBan = 40000; // Đông Nam Bộ phát triển
-        } else if (prov.contains("tay ninh") || prov.contains("binh phuoc")) {
-            cuocCoBan = 42000; // Đông Nam Bộ biên giới
-        } else if (prov.contains("long an") || prov.contains("tien giang")
-            || prov.contains("ben tre") || prov.contains("vinh long")
-            || prov.contains("tra vinh") || prov.contains("can tho")) {
-            cuocCoBan = 45000; // Đồng bằng sông Cửu Long (Tiền Giang - Hậu Giang)
-        } else if (prov.contains("dong thap") || prov.contains("an giang")
-            || prov.contains("hau giang") || prov.contains("soc trang") || prov.contains("bac lieu")) {
-            cuocCoBan = 48000; // Miền Tây sông nước
-        } else if (prov.contains("kien giang") || prov.contains("phu quoc") || prov.contains("ca mau")) {
-            cuocCoBan = 52000; // Cực Nam & Đảo xa
+            || prov.contains("ninh thuan") || prov.contains("binh thuan")
+            || prov.contains("ho chi minh") || prov.contains("sai gon") || prov.contains("tphcm")) {
+            return 30000;
         }
 
-        // 2. Tính trọng lượng đơn hàng (nếu có items)
-        long tongTrongLuong = 500; // mặc định 1 đôi giày 500g
-        if (req != null && req.getItems() != null && !req.getItems().isEmpty()) {
-            tongTrongLuong = 0;
-            for (ShippingFeeRequest.DongHang d : req.getItems()) {
-                if (d != null && d.soLuong() != null && d.soLuong() > 0) {
-                    long tlItem = 500;
-                    if (d.idSanPhamChiTiet() != null) {
-                        try {
-                            SanPhamChiTiet sp = sanPhamChiTietRepository.findById(d.idSanPhamChiTiet()).orElse(null);
-                            if (sp != null && sp.getTrongLuong() != null && sp.getTrongLuong().longValue() > 0) {
-                                tlItem = sp.getTrongLuong().longValue();
-                            }
-                        } catch (Exception ignored) {}
-                    }
-                    tongTrongLuong += tlItem * d.soLuong();
-                }
-            }
-            if (tongTrongLuong <= 0) tongTrongLuong = 500;
-        }
+        // 4. Miền Nam, Miền Tây, Tây Nguyên, Tỉnh xa: Tối đa 35.000đ
+        return 35000;
+    }
 
-        // Cứ mỗi 500g trên 1kg (1000g), cộng thêm 5.000đ theo cước bậc lũy tiến GHN
-        if (tongTrongLuong > 1000) {
-            long vuot = tongTrongLuong - 1000;
-            long soBac = (vuot + 499) / 500;
-            cuocCoBan += (int) (soBac * 5000);
-        }
+    public int apDungChinhSachTroGia(int phiGhnGoc, ShippingFeeRequest req) {
+        int tranKhuVuc = getMucTranPhiShipTheoKhuVuc(req);
+        // Khách hàng trả tối đa theo mức trần của khu vực, phần chênh lệch đắt đỏ được Shop trợ giá
+        return Math.min(phiGhnGoc, tranKhuVuc);
+    }
 
-        // 3. Xử lý loại dịch vụ vận chuyển
-        if (req != null && req.getServiceTypeId() != null) {
-            if (req.getServiceTypeId() == 1) {
-                // Hỏa tốc / Express
-                cuocCoBan = (int) Math.round(cuocCoBan * 1.35);
-            } else if (req.getServiceTypeId() == 5) {
-                // Tiết kiệm
-                cuocCoBan = (int) Math.round(cuocCoBan * 0.9);
-            }
-        }
-
-        // Làm tròn tới hàng nghìn
-        return (cuocCoBan / 1000) * 1000;
+    public int tinhPhiChuanTheoKhuVuc(ShippingFeeRequest req) {
+        return getMucTranPhiShipTheoKhuVuc(req);
     }
 
     private String chuanHoaDiaChi(String input) {
@@ -286,47 +220,29 @@ public class GHNService {
             return daCache;
         }
 
-        if (cauHinh.daCauHinh()) {
+        // Ưu tiên 63 tỉnh/thành từ OpenAPI v1 (đồng bộ mã code 1..96 với getPhuongXaMoi)
+        for (String apiPath : List.of("/api/v1/p/", "/api/v2/p/")) {
             try {
-                JsonNode root = doc(ghnApiClient.get(PATH_PROVINCE_V3));
-                kiemTraCode(root, "tỉnh/thành (mô hình 2 tầng)");
+                String json = openApiClient.get(apiPath);
+                JsonNode root = objectMapper.readTree(json);
                 List<ShippingAddressDTO> ketQua = new ArrayList<>();
-                for (JsonNode n : root.path("data")) {
-                    int id = n.path("_id").asInt(0);
-                    String ten = n.path("name").asText("");
-                    if (id > 0 && !ten.isBlank()) {
-                        ketQua.add(new ShippingAddressDTO(id, ten));
+                if (root.isArray()) {
+                    for (JsonNode n : root) {
+                        int id = n.path("code").asInt(0);
+                        String ten = n.path("name").asText("");
+                        if (id > 0 && !ten.isBlank()) {
+                            ketQua.add(new ShippingAddressDTO(id, ten));
+                        }
                     }
                 }
-                sapXepTheoTen(ketQua);
-                cacheTinhMoi = ketQua;
-                cacheTinhMoiLuc = now;
-                return ketQua;
+                if (!ketQua.isEmpty()) {
+                    sapXepTheoTen(ketQua);
+                    cacheTinhMoi = ketQua;
+                    cacheTinhMoiLuc = now;
+                    return ketQua;
+                }
             } catch (Exception ignored) {
             }
-        }
-
-        // Fallback: Tra cứu qua OpenApiClient (https://provinces.open-api.vn/api/v1/p/)
-        try {
-            String json = openApiClient.get("/api/v2/p/");
-            JsonNode root = objectMapper.readTree(json);
-            List<ShippingAddressDTO> ketQua = new ArrayList<>();
-            if (root.isArray()) {
-                for (JsonNode n : root) {
-                    int id = n.path("code").asInt(0);
-                    String ten = n.path("name").asText("");
-                    if (id > 0 && !ten.isBlank()) {
-                        ketQua.add(new ShippingAddressDTO(id, ten));
-                    }
-                }
-            }
-            if (!ketQua.isEmpty()) {
-                sapXepTheoTen(ketQua);
-                cacheTinhMoi = ketQua;
-                cacheTinhMoiLuc = now;
-                return ketQua;
-            }
-        } catch (Exception ignored) {
         }
 
         // Fallback danh sách 63 tỉnh thành Việt Nam trong bộ nhớ
@@ -348,6 +264,15 @@ public class GHNService {
         CapPhongXaMoi daCache = cachePhuongXaMoi.get(provinceId);
         if (daCache != null && now - daCache.luc() < CACHE_TTL_MS) {
             return daCache.ds();
+        }
+
+        // Ưu tiên OpenAPI v1 (63 tỉnh, kèm Quận/Huyện để tính phí nội/ngoại thành), sau đó v2
+        for (String apiPath : List.of("/api/v1/p/" + provinceId + "?depth=3", "/api/v2/p/" + provinceId + "?depth=2")) {
+            List<ShippingAddressDTO> openApiResult = docPhuongXaTuOpenApi(apiPath);
+            if (!openApiResult.isEmpty()) {
+                cachePhuongXaMoi.put(provinceId, new CapPhongXaMoi(openApiResult, now));
+                return openApiResult;
+            }
         }
 
         RuntimeException loiV3 = null;
@@ -374,13 +299,24 @@ public class GHNService {
             }
         }
 
-        // Fallback: Tra cứu phường/xã qua OpenApiClient (https://provinces.open-api.vn/api/v1/p/)
+        if (loiV3 != null && provinceId >= 1000000) {
+            throw loiV3;
+        }
+        List<ShippingAddressDTO> ketQua = List.of(
+            new ShippingAddressDTO(1, "Phường/Xã trung tâm"),
+            new ShippingAddressDTO(2, "Khu vực nội thành")
+        );
+        cachePhuongXaMoi.put(provinceId, new CapPhongXaMoi(ketQua, now));
+        return ketQua;
+    }
+
+    private List<ShippingAddressDTO> docPhuongXaTuOpenApi(String apiPath) {
         try {
-            String json = openApiClient.get("/api/v2/p/" + provinceId + "?depth=2");
+            String json = openApiClient.get(apiPath);
             JsonNode root = objectMapper.readTree(json);
             List<ShippingAddressDTO> ketQua = new ArrayList<>();
             JsonNode districts = root.path("districts");
-            if (districts.isArray() && districts.size() > 0) {
+            if (districts.isArray() && !districts.isEmpty()) {
                 for (JsonNode d : districts) {
                     String tenQuan = d.path("name").asText("");
                     JsonNode wards = d.path("wards");
@@ -405,21 +341,11 @@ public class GHNService {
             }
             if (!ketQua.isEmpty()) {
                 sapXepTheoTen(ketQua);
-                cachePhuongXaMoi.put(provinceId, new CapPhongXaMoi(ketQua, now));
-                return ketQua;
             }
+            return ketQua;
         } catch (Exception ignored) {
+            return List.of();
         }
-
-        if (loiV3 != null && provinceId >= 1000000) {
-            throw loiV3;
-        }
-        List<ShippingAddressDTO> ketQua = List.of(
-            new ShippingAddressDTO(1, "Phường/Xã trung tâm"),
-            new ShippingAddressDTO(2, "Khu vực nội thành")
-        );
-        cachePhuongXaMoi.put(provinceId, new CapPhongXaMoi(ketQua, now));
-        return ketQua;
     }
 
     public List<ShippingServiceDTO> getDichVu(Integer toDistrictId) {

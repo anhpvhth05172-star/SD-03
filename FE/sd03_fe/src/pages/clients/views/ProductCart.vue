@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref, computed, watch } from "vue";
+import { onMounted, onUnmounted, ref, computed, watch } from "vue";
 import {
   cart,
   cartTotal,
@@ -9,7 +9,10 @@ import {
   updateCartItemQty,
   clearCart,
   fetchCart,
+  refreshGuestCartPrices,
+  addToCart,
 } from "../store";
+import http from "@/api/http";
 import { getUser, isKhachHangDangNhap } from "@/utils/auth";
 import { listVouchers, suDungCuaToi } from "@/api/voucher";
 import { notifyConfirm } from "@/utils/notify";
@@ -324,16 +327,58 @@ const hasOutOfStock = computed(() =>
   cart.items.some((i) => i.conHang === false),
 );
 const rowId = (i) => i.idGioHangChiTiet || i.id;
-const rowKey = (i) => `${rowId(i)}-${i.size}`;
+const rowKey = (i) => `${rowId(i)}-${i.variantId || ""}-${i.size}-${i.price ?? 0}`;
 const LOW_STOCK = 5;
 
 // Ảnh lỗi -> hiện emoji thay thế
 const imgFailed = ref({});
 
 // Giỏ hàng dùng dữ liệu local với khách vãng lai, đồng bộ API khi có tài khoản.
-onMounted(() => {
-  fetchCart();
+// Tự động cập nhật giá khi khách vẫn đang ở màn Giỏ hàng; dừng ngay khi rời sang Đặt hàng.
+let priceSyncTimer = null;
+let isSyncingPrices = false;
+
+const syncCartPrices = async (silent = true) => {
+  if (
+    isSyncingPrices ||
+    document.hidden ||
+    actionLoadingId.value != null ||
+    document.activeElement?.classList?.contains("qty-input-cart")
+  ) return;
+  isSyncingPrices = true;
+  try {
+    await fetchCart({ silent });
+    await refreshGuestCartPrices();
+  } finally {
+    isSyncingPrices = false;
+  }
+};
+
+const handleVisibilityOrFocus = () => {
+  if (!document.hidden && cart.items.length > 0) {
+    syncCartPrices(true);
+  }
+};
+
+onMounted(async () => {
+  await syncCartPrices(false);
   loadVouchers();
+  priceSyncTimer = setInterval(() => {
+    if (cart.items.length > 0) {
+      syncCartPrices(true);
+    }
+  }, 5000);
+  window.addEventListener("focus", handleVisibilityOrFocus);
+  document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+});
+
+onUnmounted(() => {
+  if (priceSyncTimer) {
+    clearInterval(priceSyncTimer);
+    priceSyncTimer = null;
+  }
+  window.removeEventListener("focus", handleVisibilityOrFocus);
+  document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
 });
 
 const handleQtyChange = async (item, delta) => {
@@ -344,6 +389,56 @@ const handleQtyChange = async (item, delta) => {
     setTimeout(() => (actionError.value = ""), 3000);
     return;
   }
+
+  // Khi tăng số lượng (bấm dấu +), kiểm tra xem giá sản phẩm hiện tại có thay đổi không
+  if (delta > 0) {
+    const variantId = Number(item.idSanPhamChiTiet || item.variantId || item.id);
+    let livePrice = null;
+    try {
+      const res = await http.get(`/v1/san-pham-chi-tiet/${variantId}`);
+      if (res?.data) {
+        livePrice = Number(res.data.giaSauGiam ?? res.data.giaBan ?? res.data.price ?? 0);
+      }
+    } catch (e) {
+      // Bỏ qua lỗi mạng
+    }
+
+    const curPrice = Number(item.price ?? item.donGia ?? 0);
+    if (livePrice !== null && livePrice > 0 && livePrice !== curPrice) {
+      const prodName = item.tenSanPham || item.ten || item.name || "Sản phẩm";
+      const applyNew = await notifyConfirm(
+        "Giá sản phẩm đã thay đổi!",
+        `Sản phẩm "${prodName}" đã đổi giá từ ${money(curPrice)} sang ${money(livePrice)}. Bạn muốn thêm theo giá mới (tách dòng mới) hay giữ giá cũ?`,
+        "Thay đổi giá",
+        "Hủy"
+      );
+      if (applyNew) {
+        actionLoadingId.value = rowId(item);
+        try {
+          const pObj = {
+            id: item.idSanPham || item.id,
+            name: prodName,
+            tenSanPham: prodName,
+            img: item.img || item.hinhAnh,
+            stock: item.stock,
+            price: livePrice,
+            giaBan: livePrice
+          };
+          await addToCart(pObj, variantId, item.size || item.kichCo, 1, item.color || item.mauSac);
+          await fetchCart();
+        } catch (err) {
+          actionError.value = err.message || "Không thể thêm sản phẩm với giá mới";
+          setTimeout(() => (actionError.value = ""), 3000);
+        } finally {
+          actionLoadingId.value = null;
+        }
+        return;
+      } else {
+        return;
+      }
+    }
+  }
+
   actionLoadingId.value = rowId(item);
   actionError.value = "";
   try {
@@ -358,6 +453,26 @@ const handleQtyChange = async (item, delta) => {
   } finally {
     actionLoadingId.value = null;
   }
+};
+
+const handleQtyDirectInput = async (item, event) => {
+  const raw = String(event?.target?.value ?? "").trim();
+  const parsed = parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    if (event?.target) event.target.value = item.qty;
+    return;
+  }
+  const maxStock = item.stock != null ? Number(item.stock) : Infinity;
+  const targetQty = maxStock > 0 ? Math.min(parsed, maxStock) : 1;
+  if (parsed > maxStock) {
+    actionError.value = `Kho chỉ còn ${maxStock} sản phẩm`;
+    setTimeout(() => (actionError.value = ""), 3000);
+  }
+  const delta = targetQty - Number(item.qty || 1);
+  if (delta !== 0) {
+    await handleQtyChange(item, delta);
+  }
+  if (event?.target) event.target.value = item.qty;
 };
 
 const handleRemove = async (item, idx) => {
@@ -552,7 +667,18 @@ const handleClear = async () => {
                       v-if="actionLoadingId === rowId(i)"
                       class="spinner-border spinner-border-sm"
                     ></span>
-                    <template v-else>{{ i.qty }}</template>
+                    <input
+                      v-else
+                      type="number"
+                      class="qty-input-cart"
+                      :value="i.qty"
+                      min="1"
+                      :max="i.stock ?? undefined"
+                      :disabled="actionLoadingId === rowId(i)"
+                      @change="handleQtyDirectInput(i, $event)"
+                      @blur="handleQtyDirectInput(i, $event)"
+                      @keydown.enter="$event.target.blur()"
+                    />
                   </span>
                   <button
                     type="button"
@@ -1101,6 +1227,23 @@ const handleClear = async () => {
   text-align: center;
   font-weight: 700;
   color: #111827;
+}
+.qty-input-cart {
+  width: 44px;
+  text-align: center;
+  font-weight: 700;
+  color: #111827;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 14px;
+  padding: 0;
+  -moz-appearance: textfield;
+}
+.qty-input-cart::-webkit-inner-spin-button,
+.qty-input-cart::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 .item-remove {

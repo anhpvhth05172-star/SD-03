@@ -1,16 +1,43 @@
 <script setup>
-import { reactive, ref, computed, watch, onMounted } from "vue";
+import { reactive, ref, computed, watch, onMounted, nextTick } from "vue";
+import { useRoute } from "vue-router";
+import QRCode from "qrcode";
+import SearchableSelect from "@/components/SearchableSelect.vue";
 import * as store from "../store";
 import { createInvoice } from "@/api/invoice";
 import { listVouchers, suDungCuaToi } from "@/api/voucher";
-import { getProvinces, getWards, getServices, tinhPhi } from "@/api/shipping";
+import { getProvinces, getWards, getServices, tinhPhi, getFreeshipConfig } from "@/api/shipping";
 import { notifyConfirm, notifySuccess, notifyWarning, notifyError } from "@/utils/notify";
 import { getUser, isKhachHangDangNhap } from "@/utils/auth";
 
-const { cart, cartTotal, money } = store;
+const route = useRoute();
+const { cart, cartTotal: storeCartTotal, money } = store;
 
-// Phí vận chuyển đơn online cơ bản (chuẩn nội thành 22.000đ).
-const SHIP_FEE = 22000;
+const buyNowItem = ref(null);
+function loadBuyNowItem() {
+  try {
+    const raw = sessionStorage.getItem("ps_buy_now_item");
+    const parsed = raw ? JSON.parse(raw) : null;
+    buyNowItem.value =
+      parsed && typeof parsed === "object" && (parsed.idSanPhamChiTiet || parsed.id)
+        ? parsed
+        : null;
+  } catch {
+    buyNowItem.value = null;
+  }
+}
+loadBuyNowItem();
+watch(() => route.fullPath, () => { loadBuyNowItem(); });
+const isBuyNowMode = computed(() => route.query.mode === "buy-now" && !!buyNowItem.value);
+const checkoutItems = computed(() => (isBuyNowMode.value ? [buyNowItem.value] : cart.items));
+const cartTotal = computed(() =>
+  isBuyNowMode.value
+    ? checkoutItems.value.reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.qty) || 0), 0)
+    : Number(storeCartTotal.value || 0),
+);
+
+// Phí vận chuyển đơn online cơ bản (chuẩn nội thành 20.000đ).
+const SHIP_FEE = 20000;
 const shippingFee = ref(SHIP_FEE);
 const provinces = ref([]);
 const wards = ref([]);
@@ -70,13 +97,32 @@ async function fetchCustomer() {
 }
 
 const customer = ref(null);
+const CHECKOUT_DRAFT_KEY = "ps_checkout_draft_v1";
+let isRestoringDraft = false;
+let pendingDraftRegion = null;
+
 onMounted(async () => {
-  const [, shippingResult] = await Promise.allSettled([
-    fetchCustomer().then((result) => { customer.value = result; }),
-    loadProvinces(),
-  ]);
-  if (shippingResult.status === "rejected") shippingError.value = "Không tải được danh sách tỉnh/thành phố.";
-  await loadVouchers();
+  isRestoringDraft = true;
+  try {
+    applyCheckoutDraftFields();
+    const [, shippingResult] = await Promise.allSettled([
+      fetchCustomer().then((result) => {
+        customer.value = result;
+        if (result?.email && !f.email) {
+          f.email = result.email;
+        }
+      }),
+      loadProvinces(),
+      getFreeshipConfig().then((cfg) => {
+        if (cfg?.freeShipThreshold != null) freeShipThreshold.value = Number(cfg.freeShipThreshold);
+      }).catch(() => {}),
+    ]);
+    if (shippingResult.status === "rejected") shippingError.value = "Không tải được danh sách tỉnh/thành phố.";
+    applyCheckoutDraftRegion();
+    await loadVouchers();
+  } finally {
+    isRestoringDraft = false;
+  }
 });
 
 /* ============== ADAPTER theo JSON thực tế ============== */
@@ -84,7 +130,7 @@ const currentUser = computed(() => customer.value);
 const isLoggedIn = computed(() => !!customer.value);
 
 const userInfo = (u) => ({
-  name: u.tenKhachHang || "",
+  name: u.tenKhachHang || u.tenTaiKhoan || "",
   phone: u.soDienThoai || "",
   email: u.email || "",
 });
@@ -104,7 +150,7 @@ const savedAddresses = computed(() => {
     .filter((a) => a.trangThai !== false)
     .map((a) => ({
       id: a.id,
-      name: a.tenChiChi || c.tenKhachHang || "",
+      name: a.tenChiChi || a.tenDiaChi || c.tenKhachHang || c.tenTaiKhoan || "",
       phone: c.soDienThoai || "",
       address: fullAddress(a),
       street: a.diaChiCuThe || "",
@@ -123,7 +169,7 @@ const itemKey = (i) => `${i.id}-${i.size}`;
 
 // Tổng số lượng sản phẩm khách đã chọn (cộng dồn qty của từng dòng)
 const totalQty = computed(() =>
-  cart.items.reduce((sum, i) => sum + (Number(i.qty) || 0), 0),
+  checkoutItems.value.reduce((sum, i) => sum + (Number(i.qty) || 0), 0),
 );
 
 /* ================= PHIẾU GIẢM GIÁ (gọi API thật) ================= */
@@ -275,38 +321,263 @@ const done = ref(false);
 const orderId = ref("");
 
 /* ---------- Tự điền khi đã đăng nhập ---------- */
-const selectedAddr = ref("new");
+const selectedAddr = ref(null);
+const customAddress = ref(null);
 const isAddressModalOpen = ref(false);
+const isEditingAddressInModal = ref(false);
+const addrModalSaving = ref(false);
+const addrModalError = ref("");
+const addrModalWards = ref([]);
+const addrModalForm = reactive({
+  id: null,
+  name: "",
+  phone: "",
+  provinceId: "",
+  wardId: "",
+  street: "",
+  isDefault: true,
+});
+
 const currentSelectedSavedAddr = computed(() => {
-  if (selectedAddr.value === "new") return null;
-  return savedAddresses.value.find((a) => a.id === selectedAddr.value) || savedAddresses.value[0] || null;
+  if (!isLoggedIn.value) return null;
+  if (customAddress.value && selectedAddr.value === customAddress.value.id) {
+    return customAddress.value;
+  }
+  if (selectedAddr.value && selectedAddr.value !== "new") {
+    const found = savedAddresses.value.find((a) => a.id === selectedAddr.value);
+    if (found) return found;
+  }
+  if (customAddress.value) return customAddress.value;
+  return savedAddresses.value[0] || null;
 });
 
 function selectAddrAndClose(id) {
   chooseAddress(id);
+  isEditingAddressInModal.value = false;
   isAddressModalOpen.value = false;
+}
+
+function openSelectAddressListModal() {
+  isEditingAddressInModal.value = false;
+  addrModalError.value = "";
+  isAddressModalOpen.value = true;
+}
+
+async function loadAddrModalWards(provId, targetWardName = "") {
+  addrModalWards.value = [];
+  addrModalForm.wardId = "";
+  if (!provId) return;
+  try {
+    const provObj = provinces.value.find((p) => String(p.id) === String(provId));
+    const list = await getWards(Number(provId), provObj?.name || "");
+    addrModalWards.value = Array.isArray(list) ? list : [];
+    const target = normalizePlace(targetWardName);
+    if (target) {
+      let match = addrModalWards.value.find(
+        (w) =>
+          normalizePlace(w.name) === target ||
+          normalizePlace(w.name).startsWith(`${target} `) ||
+          cleanPlaceName(w.name) === cleanPlaceName(targetWardName),
+      );
+      if (!match) {
+        match = { id: targetWardName, name: targetWardName };
+        addrModalWards.value.unshift(match);
+      }
+      addrModalForm.wardId = String(match.id);
+    }
+  } catch {
+    if (targetWardName) {
+      const fallback = { id: targetWardName, name: targetWardName };
+      addrModalWards.value = [fallback];
+      addrModalForm.wardId = String(fallback.id);
+    }
+  }
+}
+
+async function onAddrModalProvinceChange() {
+  await loadAddrModalWards(addrModalForm.provinceId, "");
+}
+
+async function openEditAddressModal(addr = null) {
+  if (!provinces.value.length) {
+    try {
+      await loadProvinces();
+    } catch {
+      /* ignore */
+    }
+  }
+  const target = addr || currentSelectedSavedAddr.value || savedAddresses.value[0] || null;
+  const base = currentUser.value ? userInfo(currentUser.value) : { name: "", phone: "" };
+  addrModalError.value = "";
+  addrModalForm.id = target?.id || null;
+  addrModalForm.name = target?.name || f.name || base.name || "";
+  addrModalForm.phone = target?.phone || f.phone || base.phone || "";
+  addrModalForm.street = target?.street || f.address || "";
+  addrModalForm.isDefault = target ? !!target.isDefault : true;
+
+  const targetProv = cleanPlaceName(target?.province);
+  const matchedProv = targetProv
+    ? provinces.value.find(
+        (p) => cleanPlaceName(p.name) === targetProv || normalizePlace(p.name).includes(targetProv),
+      )
+    : provinces.value.find((p) => String(p.id) === String(provinceId.value));
+  addrModalForm.provinceId = matchedProv ? String(matchedProv.id) : "";
+
+  isEditingAddressInModal.value = true;
+  isAddressModalOpen.value = true;
+
+  if (addrModalForm.provinceId) {
+    await loadAddrModalWards(addrModalForm.provinceId, target?.ward || selectedWard.value?.name || "");
+  } else {
+    addrModalWards.value = [];
+    addrModalForm.wardId = "";
+  }
+}
+
+async function openAddAddressModal() {
+  if (!provinces.value.length) {
+    try {
+      await loadProvinces();
+    } catch {
+      /* ignore */
+    }
+  }
+  const base = currentUser.value ? userInfo(currentUser.value) : { name: "", phone: "" };
+  addrModalError.value = "";
+  addrModalForm.id = null;
+  addrModalForm.name = f.name || base.name || "";
+  addrModalForm.phone = f.phone || base.phone || "";
+  addrModalForm.provinceId = "";
+  addrModalForm.wardId = "";
+  addrModalForm.street = "";
+  addrModalForm.isDefault = !savedAddresses.value.length;
+  addrModalWards.value = [];
+  isEditingAddressInModal.value = true;
+  isAddressModalOpen.value = true;
+}
+
+async function saveAddrModalForm() {
+  addrModalError.value = "";
+  const cleanName = addrModalForm.name.trim();
+  const cleanPhone = addrModalForm.phone.trim();
+  const cleanStreet = addrModalForm.street.trim();
+
+  if (!cleanName) {
+    addrModalError.value = "Vui lòng nhập họ và tên người nhận.";
+    return;
+  }
+  if (!/^0\d{9}$/.test(cleanPhone)) {
+    addrModalError.value = "Số điện thoại phải gồm 10 chữ số, bắt đầu bằng số 0.";
+    return;
+  }
+  if (!addrModalForm.provinceId) {
+    addrModalError.value = "Vui lòng chọn Tỉnh / Thành phố.";
+    return;
+  }
+  if (!addrModalForm.wardId) {
+    addrModalError.value = "Vui lòng chọn Phường / Xã.";
+    return;
+  }
+  if (!cleanStreet) {
+    addrModalError.value = "Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường...).";
+    return;
+  }
+
+  const provObj = provinces.value.find((p) => String(p.id) === String(addrModalForm.provinceId));
+  const wardObj = addrModalWards.value.find((w) => String(w.id) === String(addrModalForm.wardId));
+
+  // Khách vãng lai (chưa đăng nhập) -> lưu trực tiếp vào địa chỉ đang chọn
+  if (!isLoggedIn.value || !currentUser.value) {
+    const guestAddr = {
+      id: "guest_" + Date.now(),
+      name: cleanName,
+      phone: cleanPhone,
+      address: [cleanStreet, wardObj?.name, provObj?.name].filter(Boolean).join(", "),
+      street: cleanStreet,
+      ward: wardObj?.name || "",
+      province: provObj?.name || "",
+      isDefault: true,
+    };
+    customAddress.value = guestAddr;
+    chooseAddress(guestAddr.id);
+    isEditingAddressInModal.value = false;
+    isAddressModalOpen.value = false;
+    notifySuccess("Thành công", "Đã chọn địa chỉ nhận hàng!");
+    return;
+  }
+
+  addrModalSaving.value = true;
+  try {
+    const res = await fetch("/api/auth/thong-tin", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...authHeaders() },
+      body: JSON.stringify({
+        idDiaChi: addrModalForm.id,
+        tenDiaChi: cleanName,
+        tenKhachHang: cleanName,
+        soDienThoai: cleanPhone,
+        tinhThanhPho: provObj?.name || "",
+        phuong: wardObj?.name || "",
+        diaChiCuThe: cleanStreet,
+        macDinh: !!addrModalForm.isDefault,
+      }),
+    });
+    if (!res.ok) {
+      let errJson = {};
+      try {
+        errJson = await res.json();
+      } catch {
+        /* ignore non-JSON error body */
+      }
+      throw new Error(errJson.message || `Không thể lưu địa chỉ (mã lỗi ${res.status}).`);
+    }
+    const updatedProfile = await res.json();
+    const editedId = addrModalForm.id;
+    customer.value = { ...customer.value, ...updatedProfile, id: updatedProfile.id ?? customer.value?.id };
+
+    await nextTick();
+    let targetId = editedId;
+    if (!targetId) {
+      const matched = savedAddresses.value.find(
+        (a) =>
+          a.street.trim() === cleanStreet &&
+          (!provObj?.name || normalizePlace(a.province) === normalizePlace(provObj.name)),
+      );
+      targetId = matched?.id || savedAddresses.value[0]?.id;
+    }
+    if (targetId) {
+      chooseAddress(targetId);
+    }
+
+    isEditingAddressInModal.value = false;
+    isAddressModalOpen.value = false;
+    notifySuccess(
+      "Thành công",
+      editedId ? "Đã cập nhật địa chỉ nhận hàng!" : "Đã thêm và chọn địa chỉ nhận hàng mới!",
+    );
+  } catch (e) {
+    addrModalError.value = e.message || "Không thể lưu địa chỉ, vui lòng thử lại.";
+  } finally {
+    addrModalSaving.value = false;
+  }
 }
 
 function chooseAddress(id) {
   selectedAddr.value = id;
-  const u = currentUser.value;
-  if (!u) return;
-  const base = userInfo(u);
-  if (id === "new") {
-    f.name = base.name;
-    f.phone = base.phone;
-    f.email = base.email;
-    f.address = "";
-    provinceId.value = "";
-    wardId.value = "";
-    savedAddressToRestore.value = null;
+  if (customAddress.value && id === customAddress.value.id) {
+    const a = customAddress.value;
+    f.name = a.name;
+    f.phone = a.phone;
+    f.address = a.street;
+    savedAddressToRestore.value = a;
+    restoreSavedAddressRegion();
     return;
   }
   const a = savedAddresses.value.find((x) => x.id === id);
   if (!a) return;
+  const base = currentUser.value ? userInfo(currentUser.value) : { name: "", phone: "" };
   f.name = a.name || base.name;
   f.phone = a.phone || base.phone;
-  f.email = base.email;
   f.address = a.street;
   savedAddressToRestore.value = a;
   restoreSavedAddressRegion();
@@ -314,9 +585,12 @@ function chooseAddress(id) {
 
 const selectedProvince = computed(() => provinces.value.find((p) => String(p.id) === String(provinceId.value)) || null);
 const selectedWard = computed(() => wards.value.find((w) => String(w.id) === String(wardId.value)) || null);
-const fullDeliveryAddress = computed(() =>
-  [f.address.trim(), selectedWard.value?.name, selectedProvince.value?.name].filter(Boolean).join(", "),
-);
+const fullDeliveryAddress = computed(() => {
+  if (currentSelectedSavedAddr.value?.address) {
+    return currentSelectedSavedAddr.value.address;
+  }
+  return [f.address.trim(), selectedWard.value?.name, selectedProvince.value?.name].filter(Boolean).join(", ");
+});
 
 function normalizePlace(value) {
   return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim().toLowerCase();
@@ -329,26 +603,24 @@ function cleanPlaceName(v) {
 function getEstimatedShippingFee(provinceName, wardName) {
   const p = normalizePlace(provinceName);
   const w = normalizePlace(wardName);
+
+  // 1. Hà Nội: Nội thành 20.000đ, Ngoại thành 25.000đ
   if (p.includes('ha noi')) {
     const isInner = ['ba dinh', 'hoan kiem', 'dong da', 'hai ba trung', 'cau giay', 'thanh xuan', 'tay ho', 'bac tu liem', 'nam tu liem', 'long bien', 'bo de', 'hoang mai', 'ha dong'].some((q) => w.includes(q));
-    const isOuterFar = ['ba vi', 'son tay', 'ung hoa', 'my duc', 'chuong my', 'thuong tin', 'phu xuyen', 'quoc oai', 'thach that', 'phuc tho'].some((q) => w.includes(q));
-    if (isInner) return 22000;
-    if (isOuterFar) return 28000;
+    return isInner ? 20000 : 25000;
+  }
+
+  // 2. Miền Bắc: 25.000đ
+  if (['bac ninh', 'hung yen', 'ha nam', 'vinh phuc', 'hai phong', 'hai duong', 'quang ninh', 'nam dinh', 'ninh binh', 'thai binh', 'phu tho', 'thai nguyen', 'hoa binh', 'bac kan', 'lang son', 'tuyen quang', 'yen bai', 'lao cai', 'cao bang', 'ha giang', 'son la', 'dien bien', 'lai chau'].some((k) => p.includes(k))) {
     return 25000;
   }
-  if (['bac ninh', 'hung yen', 'ha nam', 'vinh phuc'].some((k) => p.includes(k))) return 28000;
-  if (['hai phong', 'hai duong', 'quang ninh', 'nam dinh', 'ninh binh', 'thai binh', 'phu tho', 'thai nguyen'].some((k) => p.includes(k))) return 32000;
-  if (['hoa binh', 'bac kan', 'lang son', 'tuyen quang', 'yen bai', 'lao cai', 'cao bang', 'ha giang'].some((k) => p.includes(k))) return 35000;
-  if (['son la', 'dien bien', 'lai chau'].some((k) => p.includes(k))) return 38000;
-  if (['thanh hoa', 'nghe an', 'ha tinh'].some((k) => p.includes(k))) return 35000;
-  if (p.includes('da nang')) return 36000;
-  if (['quang binh', 'quang tri', 'hue', 'thua thien', 'quang nam', 'quang ngai', 'binh dinh', 'phu yen', 'khanh hoa', 'ninh thuan', 'binh thuan'].some((k) => p.includes(k))) return 38000;
-  if (['kon tum', 'gia lai', 'dak lak', 'dak nong', 'lam dong'].some((k) => p.includes(k))) return 42000;
-  if (['ho chi minh', 'sai gon', 'tphcm'].some((k) => p.includes(k))) return 38000;
-  if (['binh duong', 'dong nai', 'ba ria', 'vung tau', 'tay ninh', 'binh phuoc'].some((k) => p.includes(k))) return 40000;
-  if (['long an', 'tien giang', 'ben tre', 'vinh long', 'tra vinh', 'can tho'].some((k) => p.includes(k))) return 45000;
-  if (['dong thap', 'an giang', 'hau giang', 'soc trang', 'bac lieu'].some((k) => p.includes(k))) return 48000;
-  if (['kien giang', 'ca mau', 'phu quoc'].some((k) => p.includes(k))) return 52000;
+
+  // 3. Miền Trung & TP. Hồ Chí Minh: 30.000đ
+  if (['thanh hoa', 'nghe an', 'ha tinh', 'da nang', 'quang binh', 'quang tri', 'hue', 'thua thien', 'quang nam', 'quang ngai', 'binh dinh', 'phu yen', 'khanh hoa', 'ninh thuan', 'binh thuan', 'ho chi minh', 'sai gon', 'tphcm'].some((k) => p.includes(k))) {
+    return 30000;
+  }
+
+  // 4. Miền Nam, Miền Tây, Tây Nguyên, Tỉnh xa: Tối đa 35.000đ
   return 35000;
 }
 
@@ -377,11 +649,19 @@ watch(provinceId, async (id) => {
   shippingError.value = "";
   if (!id) return;
   try {
-    wards.value = await getWards(Number(id));
+    const provObj = provinces.value.find((p) => String(p.id) === String(id));
+    wards.value = await getWards(Number(id), provObj?.name || "");
     if (savedWardToRestore.value) {
       const savedWard = savedWardToRestore.value;
-      const match = wards.value.find((w) => normalizePlace(w.name) === normalizePlace(savedWard)
-        || normalizePlace(w.name).startsWith(`${normalizePlace(savedWard)} `));
+      const savedNorm = normalizePlace(savedWard);
+      const savedClean = cleanPlaceName(savedWard);
+      const match = wards.value.find(
+        (w) =>
+          String(w.id) === String(savedWard) ||
+          normalizePlace(w.name) === savedNorm ||
+          normalizePlace(w.name).startsWith(`${savedNorm} `) ||
+          cleanPlaceName(w.name) === savedClean,
+      );
       if (match) wardId.value = String(match.id);
       savedWardToRestore.value = "";
     }
@@ -390,11 +670,13 @@ watch(provinceId, async (id) => {
   }
 });
 
-watch([provinceId, wardId, serviceTypeId], async ([province, ward]) => {
+watch([provinceId, wardId, serviceTypeId, currentSelectedSavedAddr], async ([province, ward, , savedAddr]) => {
   const requestId = ++shippingRequestId;
-  if (!province || !ward || !selectedProvince.value || !selectedWard.value) {
-    shippingFee.value = selectedProvince.value
-      ? getEstimatedShippingFee(selectedProvince.value.name, '')
+  const provName = selectedProvince.value?.name || savedAddr?.province || "";
+  const wardName = selectedWard.value?.name || savedAddr?.ward || "";
+  if (!provName || !wardName) {
+    shippingFee.value = provName
+      ? getEstimatedShippingFee(provName, '')
       : SHIP_FEE;
     toProvinceId.value = selectedProvince.value ? (Number(selectedProvince.value.id) || 201) : null;
     toDistrictId.value = null;
@@ -406,19 +688,19 @@ watch([provinceId, wardId, serviceTypeId], async ([province, ward]) => {
   shippingError.value = "";
   try {
     const result = await tinhPhi({
-      toProvinceName: selectedProvince.value.name,
-      toWardName: selectedWard.value.name,
+      toProvinceName: provName,
+      toWardName: wardName,
       serviceTypeId: serviceTypeId.value || undefined,
-      items: cart.items.map((i) => ({
+      items: checkoutItems.value.map((i) => ({
         idSanPhamChiTiet: i.idSanPhamChiTiet ?? i.variantId ?? i.spctId ?? i.id,
         soLuong: i.qty || 1,
       })),
     });
     if (requestId !== shippingRequestId) return;
-    shippingFee.value = Number(result.shippingFee || getEstimatedShippingFee(selectedProvince.value?.name, selectedWard.value?.name));
-    toProvinceId.value = Number(result.toProvinceId || selectedProvince.value.id) || 201;
+    shippingFee.value = Number(result.shippingFee || getEstimatedShippingFee(provName, wardName));
+    toProvinceId.value = Number(result.toProvinceId || selectedProvince.value?.id) || 201;
     toDistrictId.value = Number(result.toDistrictId || 0) || 1;
-    toWardCode.value = String(result.toWardCode || selectedWard.value.id || "001");
+    toWardCode.value = String(result.toWardCode || selectedWard.value?.id || "001");
     if (result.toDistrictId) {
       try {
         const services = await getServices(result.toDistrictId);
@@ -432,8 +714,8 @@ watch([provinceId, wardId, serviceTypeId], async ([province, ward]) => {
     if (requestId !== shippingRequestId) return;
     console.warn("[Checkout] Không tính được phí GHN tự động, dùng phí dự phòng:", error.message);
     shippingError.value = "";
-    shippingFee.value = getEstimatedShippingFee(selectedProvince.value?.name, selectedWard.value?.name);
-    toProvinceId.value = Number(selectedProvince.value.id) || 201;
+    shippingFee.value = getEstimatedShippingFee(provName, wardName);
+    toProvinceId.value = Number(selectedProvince.value?.id) || 201;
     toDistrictId.value = 1;
     toWardCode.value = "001";
   } finally {
@@ -455,15 +737,152 @@ const lockAddress = computed(
     && !!savedAddresses.value.find((a) => a.id === selectedAddr.value)?.street,
 );
 
+function syncLoggedInContactFromAddress(addr = currentSelectedSavedAddr.value) {
+  if (!isLoggedIn.value || !currentUser.value) return;
+  const base = userInfo(currentUser.value);
+  if (!String(f.name || "").trim()) {
+    f.name = addr?.name || base.name || "";
+  }
+  if (!String(f.phone || "").trim()) {
+    f.phone = addr?.phone || base.phone || "";
+  }
+  if (!String(f.email || "").trim()) {
+    f.email = base.email || "";
+  }
+  if (!String(f.address || "").trim() && addr?.street) {
+    f.address = addr.street;
+  }
+}
+
 // Chạy khi dữ liệu khách hàng tải xong
 watch(
   currentUser,
   (u) => {
     if (!u) return;
+    if (u.email && !f.email) {
+      f.email = u.email;
+    }
     const def = savedAddresses.value[0]; // đã sort: mặc định đứng đầu
-    chooseAddress(def ? def.id : "new");
+    if (def && !selectedAddr.value && !customAddress.value) {
+      chooseAddress(def.id);
+    }
+    syncLoggedInContactFromAddress(currentSelectedSavedAddr.value);
   },
   { immediate: true },
+);
+
+watch(
+  currentSelectedSavedAddr,
+  (addr) => {
+    syncLoggedInContactFromAddress(addr);
+  },
+  { immediate: true },
+);
+
+function readCheckoutDraft() {
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCheckoutDraft() {
+  try {
+    const prev = readCheckoutDraft();
+    const pendingWard = Boolean(savedWardToRestore.value || pendingDraftRegion);
+    const payload = {
+      name: f.name || "",
+      phone: f.phone || "",
+      email: f.email || "",
+      address: f.address || "",
+      note: f.note || "",
+      pay: f.pay || "cod",
+      provinceId: provinceId.value ? String(provinceId.value) : (pendingDraftRegion?.provinceId ? String(pendingDraftRegion.provinceId) : ""),
+      wardId: wardId.value ? String(wardId.value) : (pendingWard ? (prev?.wardId || "") : ""),
+      wardName: selectedWard.value?.name || (pendingWard ? (prev?.wardName || "") : ""),
+      selectedAddr: selectedAddr.value ?? null,
+      customAddress: customAddress.value ?? null,
+    };
+    sessionStorage.setItem(CHECKOUT_DRAFT_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function clearCheckoutDraft() {
+  pendingDraftRegion = null;
+  try {
+    sessionStorage.removeItem(CHECKOUT_DRAFT_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function applyCheckoutDraftFields() {
+  const draft = readCheckoutDraft();
+  if (!draft) return false;
+  let restored = false;
+  if (typeof draft.name === "string" && draft.name) { f.name = draft.name; restored = true; }
+  if (typeof draft.phone === "string" && draft.phone) { f.phone = draft.phone; restored = true; }
+  if (typeof draft.email === "string" && draft.email) { f.email = draft.email; restored = true; }
+  if (typeof draft.address === "string" && draft.address) { f.address = draft.address; restored = true; }
+  if (typeof draft.note === "string" && draft.note) { f.note = draft.note; restored = true; }
+  if (typeof draft.pay === "string" && ["cod", "vnpay", "vietqr", "momo"].includes(draft.pay)) {
+    f.pay = draft.pay;
+    restored = true;
+  }
+  if (getLoggedInUser()) {
+    if (draft.customAddress && typeof draft.customAddress === "object") {
+      customAddress.value = draft.customAddress;
+      selectedAddr.value = draft.selectedAddr ?? draft.customAddress.id;
+      restored = true;
+    } else if (draft.selectedAddr) {
+      selectedAddr.value = draft.selectedAddr;
+      restored = true;
+    }
+  }
+  if (draft.provinceId) {
+    pendingDraftRegion = {
+      provinceId: String(draft.provinceId),
+      wardId: draft.wardId ? String(draft.wardId) : "",
+      wardName: draft.wardName || "",
+    };
+    restored = true;
+  }
+  return restored;
+}
+
+function applyCheckoutDraftRegion() {
+  const region = pendingDraftRegion;
+  pendingDraftRegion = null;
+  if (region?.provinceId) {
+    if (region.wardName || region.wardId) {
+      savedWardToRestore.value = region.wardName || region.wardId;
+    }
+    provinceId.value = String(region.provinceId);
+    return;
+  }
+  if (customAddress.value?.province) {
+    savedAddressToRestore.value = {
+      province: customAddress.value.province,
+      ward: customAddress.value.ward || "",
+    };
+    restoreSavedAddressRegion();
+  }
+}
+
+watch(
+  [f, provinceId, wardId, selectedAddr, customAddress],
+  () => {
+    if (!isRestoringDraft && !done.value) {
+      saveCheckoutDraft();
+    }
+  },
+  { deep: true },
 );
 
 /* ---------- Voucher ---------- */
@@ -472,8 +891,8 @@ const voucherMsg = reactive({ text: "", ok: false });
 const manualRemoved = ref(false); // khách chủ động gỡ mã -> không tự áp lại
 
 // Tổng trước giảm = tiền hàng + phí vận chuyển (khớp cách tính của back-end)
-const FREE_SHIP_THRESHOLD = 10000000;
-const isFreeShip = computed(() => Number(cartTotal.value || 0) >= FREE_SHIP_THRESHOLD);
+const freeShipThreshold = ref(10000000);
+const isFreeShip = computed(() => freeShipThreshold.value > 0 && Number(cartTotal.value || 0) >= freeShipThreshold.value);
 const actualShippingFee = computed(() => (isFreeShip.value ? 0 : Number(shippingFee.value || 0)));
 const orderTotal = computed(() => cartTotal.value + actualShippingFee.value);
 const voucherIsAvailable = (v) => {
@@ -513,6 +932,22 @@ async function applyVoucher() {
     voucher.value = null;
     voucherMsg.text = r.message;
     voucherMsg.ok = false;
+    const bestOpt = bestVoucher.value;
+    if (bestOpt && bestOpt.eligible && bestOpt.discount > 0 && String(bestOpt.v.code).toUpperCase() !== code) {
+      const applyBest = await notifyConfirm(
+        "Mã giảm giá không khả dụng!",
+        `${r.message}. Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+        "Áp dụng mã tốt nhất",
+        "Không dùng mã"
+      );
+      if (applyBest) {
+        voucher.value = bestOpt.v;
+        selectedVoucherId.value = VF.id(bestOpt.raw);
+        sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+        voucherMsg.text = `Đã áp dụng mã tốt nhất "${bestOpt.v.code}".`;
+        voucherMsg.ok = true;
+      }
+    }
     return;
   }
   manualRemoved.value = false;
@@ -739,18 +1174,18 @@ function genMaHoaDon() {
 }
 
 /* ---------- Phương thức thanh toán: id cố định theo bảng phuong_thuc_thanh_toan ---------- */
-// 11 = COD (Thanh toán khi nhận hàng), 2 = Chuyển khoản ngân hàng, 4 = VNPay QR (id 4 trong hinh_thuc_thanh_toan)
-const PAY_METHOD_ID = { cod: 11, bank: 2, vnpay: 4 };
+// 11 = COD, 4 = VNPay QR, 3 = Quét mã QR (VietQR), 5 = MoMo
+const PAY_METHOD_ID = { cod: 11, vnpay: 4, vietqr: 3, momo: 5 };
 
 const phuongThucFields = (kind) => ({
-  idPhuongThucThanhToan: PAY_METHOD_ID[kind],
+  idPhuongThucThanhToan: PAY_METHOD_ID[kind] ?? PAY_METHOD_ID.cod,
 });
 
 // Các field khớp HoaDonRequest của back-end. Tiền hàng, giảm giá, tổng tiền
 // do back-end tự tính lại từ chi tiết + phiếu giảm giá nên không gửi lên.
 function buildHoaDonRequest() {
   return {
-    maHoaDon: genMaHoaDon(),
+    maHoaDon: "",
     loaiDon: "ONLINE",
     trangThai: "CHO_XAC_NHAN",
 
@@ -758,7 +1193,7 @@ function buildHoaDonRequest() {
     idKhachHang: customer.value?.id ?? null,
     tenKhachHang: f.name.trim(),
     soDienThoaiKhachHang: f.phone.trim(),
-    email: customer.value?.email || f.email?.trim() || null,
+    email: f.email?.trim() || customer.value?.email || null,
     diaChiNhanHang: fullDeliveryAddress.value,
     ghiChu: f.note.trim(),
 
@@ -772,7 +1207,7 @@ function buildHoaDonRequest() {
     toDistrictId: toDistrictId.value,
     toWardCode: toWardCode.value,
 
-    chiTiet: cart.items.map((i) => ({
+    chiTiet: checkoutItems.value.map((i) => ({
       idSanPhamChiTiet: i.idSanPhamChiTiet ?? i.variantId ?? i.spctId ?? i.id,
       soLuong: i.qty,
       donGia: i.price,
@@ -794,30 +1229,153 @@ async function clearCart() {
   }
 }
 
+async function verifyAndHandleVoucherBeforeCheckout() {
+  if (!voucher.value) return true;
+
+  try {
+    await loadVouchers();
+  } catch {
+    /* ignore load err */
+  }
+
+  const currentCode = String(voucher.value.code || "").toUpperCase();
+  const freshRaw = allVouchers.value.find(
+    (v) => String(VF.code(v)).toUpperCase() === currentCode || VF.id(v) === voucher.value.id,
+  );
+
+  let isInvalidOrChanged = false;
+  let reason = "";
+
+  if (!freshRaw) {
+    isInvalidOrChanged = true;
+    reason = `Mã giảm giá "${currentCode}" không còn tồn tại trên hệ thống.`;
+  } else {
+    const err = checkVoucher(freshRaw, false);
+    if (err) {
+      isInvalidOrChanged = true;
+      reason = `Mã giảm giá "${currentCode}" không còn hợp lệ (${err}).`;
+    } else {
+      const freshV = toVoucher(freshRaw);
+      const isChanged =
+        freshV.type !== voucher.value.type ||
+        Number(freshV.value) !== Number(voucher.value.value) ||
+        Number(freshV.max) !== Number(voucher.value.max) ||
+        Number(freshV.min) !== Number(voucher.value.min);
+      if (isChanged) {
+        isInvalidOrChanged = true;
+        reason = `Mã giảm giá "${currentCode}" vừa thay đổi thông tin ưu đãi hoặc điều kiện áp dụng.`;
+      }
+    }
+  }
+
+  if (isInvalidOrChanged) {
+    const bestOpt = bestVoucher.value;
+    if (
+      bestOpt &&
+      bestOpt.eligible &&
+      bestOpt.discount > 0 &&
+      String(bestOpt.v.code).toUpperCase() !== currentCode
+    ) {
+      const applyBest = await notifyConfirm(
+        "Mã giảm giá đã thay đổi!",
+        `${reason} Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+        "Áp dụng mã tốt nhất",
+        "Không dùng mã",
+      );
+      if (applyBest) {
+        voucher.value = bestOpt.v;
+        selectedVoucherId.value = VF.id(bestOpt.raw);
+        sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+        voucherMsg.text = `Đã tự động chuyển sang mã tốt nhất "${bestOpt.v.code}".`;
+        voucherMsg.ok = true;
+      } else {
+        voucher.value = null;
+        selectedVoucherId.value = "";
+        manualRemoved.value = true;
+        sessionStorage.removeItem("ps_selected_voucher_code");
+        voucherMsg.text = "Đã hủy áp dụng mã giảm giá.";
+        voucherMsg.ok = false;
+      }
+      return true;
+    } else {
+      const proceedWithout = await notifyConfirm(
+        "Mã giảm giá không khả dụng!",
+        `${reason} Bạn có muốn tiếp tục đặt hàng mà không dùng mã giảm giá không?`,
+        "Tiếp tục đặt hàng",
+        "Kiểm tra lại",
+      );
+      if (proceedWithout) {
+        voucher.value = null;
+        selectedVoucherId.value = "";
+        manualRemoved.value = true;
+        sessionStorage.removeItem("ps_selected_voucher_code");
+        voucherMsg.text = "";
+        return true;
+      }
+      return false;
+    }
+  }
+
+  return true;
+}
+
 async function submit() {
   submitError.value = "";
-  errors.name = f.name.trim() ? "" : "Vui lòng nhập họ và tên.";
-  errors.phone = /^0\d{9}$/.test(f.phone)
-    ? ""
-    : "Số điện thoại gồm 10 số, bắt đầu bằng 0.";
+  errors.name = "";
+  errors.phone = "";
+  errors.email = "";
+  errors.province = "";
+  errors.ward = "";
+  errors.address = "";
+
+  if (isLoggedIn.value) {
+    if (!currentSelectedSavedAddr.value) {
+      submitError.value = "Vui lòng thêm địa chỉ nhận hàng trước khi đặt hàng!";
+      openAddAddressModal();
+      return;
+    }
+    syncLoggedInContactFromAddress(currentSelectedSavedAddr.value);
+    errors.name = f.name.trim() ? "" : "Vui lòng nhập họ và tên.";
+    errors.phone = /^0\d{9}$/.test(f.phone.trim())
+      ? ""
+      : "Số điện thoại gồm 10 số, bắt đầu bằng 0.";
+    if (!f.email && customer.value?.email) {
+      f.email = customer.value.email;
+    }
+    errors.address = currentSelectedSavedAddr.value?.address
+      ? ""
+      : "Vui lòng chọn hoặc thêm địa chỉ nhận hàng.";
+  } else {
+    errors.name = f.name.trim() ? "" : "Vui lòng nhập họ và tên người nhận.";
+    errors.phone = /^0\d{9}$/.test(f.phone.trim())
+      ? ""
+      : "Số điện thoại phải gồm 10 số, bắt đầu bằng 0.";
+    errors.province = provinceId.value ? "" : "Vui lòng chọn Tỉnh / Thành phố.";
+    errors.ward = wardId.value ? "" : "Vui lòng chọn Phường / Xã.";
+    errors.address = f.address.trim()
+      ? ""
+      : "Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường...).";
+  }
+
   if (!f.email || !f.email.trim()) {
     errors.email = "Vui lòng nhập địa chỉ email nhận thông báo đơn hàng.";
   } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) {
     errors.email = "Địa chỉ email không đúng định dạng (VD: nguyenvan@gmail.com).";
-  } else {
-    errors.email = "";
   }
-  errors.address = f.address.trim() && provinceId.value && wardId.value
-    ? ""
-    : "Vui lòng nhập địa chỉ cụ thể và chọn tỉnh/thành phố, phường/xã.";
-  if (errors.name || errors.phone || errors.email || errors.address) {
-    submitError.value = errors.name || errors.phone || errors.email || errors.address;
+
+  if (errors.name || errors.phone || errors.email || errors.province || errors.ward || errors.address) {
+    submitError.value =
+      errors.name || errors.phone || errors.email || errors.province || errors.ward || errors.address;
     return;
   }
   if (shippingLoading.value) {
     submitError.value = "Đang tính phí vận chuyển, vui lòng đợi trong giây lát.";
     return;
   }
+
+  const voucherOk = await verifyAndHandleVoucherBeforeCheckout();
+  if (!voucherOk) return;
+
   if (!toProvinceId.value) toProvinceId.value = Number(selectedProvince.value?.id) || 201;
   if (!toDistrictId.value || toDistrictId.value === 1) {
     toDistrictId.value = 1;
@@ -826,21 +1384,17 @@ async function submit() {
 
   submitting.value = true;
 
-  // ====== VNPAY: Tạo đơn CHO_THANH_TOAN + mở QR quét thanh toán ======
-  if (f.pay === "vnpay") {
+  // ====== VNPAY / VietQR / MoMo: Tạo đơn CHO_THANH_TOAN ======
+  if (["vnpay", "vietqr", "momo"].includes(f.pay)) {
     const payload = buildHoaDonRequest();
-    // Ghi đè trangThai, BE sẽ set CHO_THANH_TOAN
     payload.trangThai = "CHO_THANH_TOAN";
-    console.log("[Checkout] VNPAY payload:", payload);
+    console.log(`[Checkout] ${f.pay.toUpperCase()} payload:`, payload);
     try {
-      const res = await fetch(
-        "/api/vnpay/create-payment",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          body: JSON.stringify(payload),
-        },
-      );
+      const res = await fetch("/api/vnpay/create-payment", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        body: JSON.stringify(payload),
+      });
 
       if (!res.ok) {
         let errJson = {};
@@ -848,20 +1402,74 @@ async function submit() {
           errJson = await res.json();
         } catch { /* Response có thể không phải JSON. */ }
         throw new Error(
-          errJson.message || `Lỗi tạo thanh toán VNPAY (mã lỗi ${res.status}).`,
+          errJson.message || `Lỗi tạo thanh toán (mã lỗi ${res.status}).`,
         );
       }
 
       const payData = await res.json();
-      if (payData && (payData.qrUrl || payData.paymentUrl)) {
-        submitting.value = false;
-        openQrModal(payData);
-        return;
-      } else {
-        throw new Error("Không nhận được liên kết thanh toán từ VNPAY.");
+      if (f.pay === "vnpay") {
+        if (payData?.paymentUrl) {
+          if (isBuyNowMode.value) {
+            sessionStorage.setItem("ps_vnpay_buy_now", "1");
+          } else {
+            sessionStorage.removeItem("ps_vnpay_buy_now");
+          }
+          clearCheckoutDraft();
+          submitting.value = false;
+          window.location.href = payData.paymentUrl;
+          return;
+        }
+        throw new Error("Không nhận được liên kết cổng thanh toán VNPAY.");
       }
+
+      if (payData && (payData.qrUrl || payData.orderId)) {
+        submitting.value = false;
+        await openQrModal(payData, f.pay);
+        return;
+      }
+      throw new Error("Không nhận được thông tin mã QR thanh toán.");
     } catch (e) {
       console.error("[Checkout] Lỗi VNPAY:", e);
+      const errMsg = String(e.message || "").toLowerCase();
+      if ((errMsg.includes("giảm giá") || errMsg.includes("voucher") || errMsg.includes("phiếu giảm")) && voucher.value) {
+        submitting.value = false;
+        await loadVouchers();
+        const bestOpt = bestVoucher.value;
+        if (bestOpt && bestOpt.eligible && bestOpt.discount > 0 && String(bestOpt.v.code).toUpperCase() !== String(voucher.value.code).toUpperCase()) {
+          const applyBest = await notifyConfirm(
+            "Mã giảm giá đã thay đổi!",
+            `Mã giảm giá bạn chọn không thể áp dụng (${e.message}). Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+            "Áp dụng mã tốt nhất",
+            "Không dùng mã",
+          );
+          if (applyBest) {
+            voucher.value = bestOpt.v;
+            selectedVoucherId.value = VF.id(bestOpt.raw);
+            sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+            return submit();
+          } else {
+            voucher.value = null;
+            selectedVoucherId.value = "";
+            manualRemoved.value = true;
+            sessionStorage.removeItem("ps_selected_voucher_code");
+            return submit();
+          }
+        } else {
+          const proceedWithout = await notifyConfirm(
+            "Mã giảm giá không khả dụng!",
+            `Mã giảm giá bạn chọn không thể áp dụng (${e.message}). Bạn có muốn tiếp tục đặt hàng mà không dùng mã giảm giá không?`,
+            "Tiếp tục đặt hàng",
+            "Hủy",
+          );
+          if (proceedWithout) {
+            voucher.value = null;
+            selectedVoucherId.value = "";
+            manualRemoved.value = true;
+            sessionStorage.removeItem("ps_selected_voucher_code");
+            return submit();
+          }
+        }
+      }
       submitError.value =
         e.message === "Failed to fetch"
           ? "Không kết nối được máy chủ, vui lòng thử lại."
@@ -898,7 +1506,7 @@ async function submit() {
           note: f.note,
           pay: f.pay,
         },
-        items: JSON.parse(JSON.stringify(cart.items)),
+        items: JSON.parse(JSON.stringify(checkoutItems.value)),
         total: finalTotal.value,
         date: new Date().toLocaleString("vi-VN"),
       });
@@ -906,9 +1514,54 @@ async function submit() {
     } catch { /* Lưu lịch sử đơn hàng ở localStorage là tùy chọn. */ }
 
     done.value = true;
-    await clearCart();
+    clearCheckoutDraft();
+    if (isBuyNowMode.value) {
+      try { sessionStorage.removeItem("ps_buy_now_item"); } catch { }
+    } else {
+      await clearCart();
+    }
   } catch (e) {
     console.error("[Checkout] Lỗi tạo hóa đơn:", e);
+    const rawMsg = e.response?.data?.message || e.message || "";
+    const errMsg = String(rawMsg).toLowerCase();
+    if ((errMsg.includes("giảm giá") || errMsg.includes("voucher") || errMsg.includes("phiếu giảm")) && voucher.value) {
+      await loadVouchers();
+      const bestOpt = bestVoucher.value;
+      if (bestOpt && bestOpt.eligible && bestOpt.discount > 0 && String(bestOpt.v.code).toUpperCase() !== String(voucher.value.code).toUpperCase()) {
+        const applyBest = await notifyConfirm(
+          "Mã giảm giá đã thay đổi!",
+          `Mã giảm giá bạn chọn không thể áp dụng (${rawMsg}). Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+          "Áp dụng mã tốt nhất",
+          "Không dùng mã",
+        );
+        if (applyBest) {
+          voucher.value = bestOpt.v;
+          selectedVoucherId.value = VF.id(bestOpt.raw);
+          sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+          return submit();
+        } else {
+          voucher.value = null;
+          selectedVoucherId.value = "";
+          manualRemoved.value = true;
+          sessionStorage.removeItem("ps_selected_voucher_code");
+          return submit();
+        }
+      } else {
+        const proceedWithout = await notifyConfirm(
+          "Mã giảm giá không khả dụng!",
+          `Mã giảm giá bạn chọn không thể áp dụng (${rawMsg}). Bạn có muốn tiếp tục đặt hàng mà không dùng mã giảm giá không?`,
+          "Tiếp tục đặt hàng",
+          "Hủy",
+        );
+        if (proceedWithout) {
+          voucher.value = null;
+          selectedVoucherId.value = "";
+          manualRemoved.value = true;
+          sessionStorage.removeItem("ps_selected_voucher_code");
+          return submit();
+        }
+      }
+    }
     submitError.value = e.response?.data?.message
       || (e.message === "Network Error" ? "Không kết nối được máy chủ, vui lòng thử lại." : e.message);
   } finally {
@@ -928,22 +1581,37 @@ async function copyOrderCode() {
   }
 }
 
-// ====== Quét mã QR thanh toán (VietQR / VNPAY) ======
+// ====== Quét mã QR thanh toán (VietQR / MoMo) ======
 const isQrModalOpen = ref(false);
+const qrModalMode = ref('vietqr'); // 'vietqr' | 'momo'
 const qrModalData = ref({
   orderId: null,
   maHoaDon: '',
   amount: 0,
   qrUrl: '',
   paymentUrl: '',
-  accountNo: '0987654321',
+  accountNo: '0922010408',
   accountName: 'POLYSHOES STORE',
   bankName: 'MB Bank (Ngân hàng Quân Đội)'
 });
+
+async function buildMomoQrDataUrl(maHoaDon, amount) {
+  const amt = Math.max(0, Math.round(Number(amount || 0)));
+  const payload = `2|99|0922010408|POLYSHOES STORE||0|0|${amt}|${maHoaDon || 'POLYSHOES'}|transfer_myqr`;
+  try {
+    return await QRCode.toDataURL(payload, {
+      width: 220,
+      margin: 1,
+      color: { dark: '#a50064', light: '#ffffff' }
+    });
+  } catch {
+    return '';
+  }
+}
 const qrConfirming = ref(false);
 const autoCountdown = ref(10);
 let autoCountdownTimer = null;
-const isAutoConfirmEnabled = ref(true);
+const isAutoConfirmEnabled = ref(false);
 const copyToast = ref('');
 
 function showCopyToast(msg) {
@@ -1013,28 +1681,123 @@ const toggleAutoConfirm = () => {
   }
 };
 
-const openQrModal = (payData) => {
+let qrPollTimer = null;
+
+const stopQrPaymentPolling = () => {
+  if (qrPollTimer) {
+    clearInterval(qrPollTimer);
+    qrPollTimer = null;
+  }
+};
+
+const finishQrOrderSuccess = async (result) => {
+  stopQrPaymentPolling();
+  stopAutoCountdown();
+  playSuccessChime();
+  isQrModalOpen.value = false;
+
+  orderId.value = qrModalData.value.orderId;
+  orderCode.value = qrModalData.value.maHoaDon;
+
+  try {
+    const orders = JSON.parse(localStorage.getItem('ps_orders') || '[]');
+    orders.unshift({
+      id: orderCode.value,
+      orderId: orderId.value,
+      info: {
+        name: f.name,
+        phone: f.phone,
+        address: fullDeliveryAddress.value,
+        note: f.note,
+        pay: f.pay,
+      },
+      items: JSON.parse(JSON.stringify(checkoutItems.value)),
+      total: qrModalData.value.amount || finalTotal.value,
+      date: new Date().toLocaleString('vi-VN'),
+    });
+    localStorage.setItem('ps_orders', JSON.stringify(orders.slice(0, 20)));
+  } catch { }
+
+  done.value = true;
+  clearCheckoutDraft();
+  if (isBuyNowMode.value) {
+    try { sessionStorage.removeItem('ps_buy_now_item'); } catch { }
+  } else {
+    await clearCart();
+  }
+
+  if (result?.outOfStock) {
+    notifyWarning('Sự cố tồn kho', result.message || 'Sản phẩm đã hết hàng trong kho. Đơn chuyển sang Chờ hoàn tiền!');
+  } else {
+    notifySuccess('Thanh toán thành công', 'Đơn hàng của bạn đã được thanh toán và chuyển sang Chờ xác nhận!');
+  }
+};
+
+const startQrPaymentPolling = () => {
+  stopQrPaymentPolling();
+  if (!qrModalData.value.orderId) return;
+  qrPollTimer = setInterval(async () => {
+    if (!isQrModalOpen.value || qrConfirming.value || !qrModalData.value.orderId) return;
+    try {
+      const res = await fetch(`/api/vnpay/trang-thai/${qrModalData.value.orderId}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders() }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.paid) {
+        await finishQrOrderSuccess(data);
+      }
+    } catch {
+      // Bỏ qua lỗi mạng tạm thời khi polling
+    }
+  }, 2500);
+};
+
+const isQrTest1k = ref(false);
+const toggleQrTest1k = async () => {
+  isQrTest1k.value = !isQrTest1k.value;
+  const amt = isQrTest1k.value ? 1000 : (qrModalData.value.amount || finalTotal.value);
+  if (qrModalMode.value === 'momo') {
+    const momoQr = await buildMomoQrDataUrl(qrModalData.value.maHoaDon, amt);
+    if (momoQr) qrModalData.value.qrUrl = momoQr;
+    return;
+  }
+  qrModalData.value.qrUrl = `https://img.vietqr.io/image/MB-0922010408-compact2.png?amount=${amt}&addInfo=${encodeURIComponent(qrModalData.value.maHoaDon)}&accountName=${encodeURIComponent(qrModalData.value.accountName)}`;
+};
+
+const openQrModal = async (payData, mode = 'vietqr') => {
+  qrModalMode.value = mode === 'momo' ? 'momo' : 'vietqr';
+  isQrTest1k.value = false;
+  const fallbackVietQr = `https://img.vietqr.io/image/MB-0922010408-compact2.png?amount=${Math.round(Number(payData.amount || 0))}&addInfo=${encodeURIComponent(payData.maHoaDon || '')}&accountName=${encodeURIComponent('POLYSHOES STORE')}`;
+  const qrUrl = qrModalMode.value === 'momo'
+    ? ((await buildMomoQrDataUrl(payData.maHoaDon, payData.amount)) || payData.qrUrl || fallbackVietQr)
+    : (payData.qrUrl || fallbackVietQr);
   qrModalData.value = {
     orderId: payData.orderId,
     maHoaDon: payData.maHoaDon,
     amount: payData.amount,
-    qrUrl: payData.qrUrl,
-    paymentUrl: payData.paymentUrl,
-    accountNo: '0987654321',
+    qrUrl,
+    paymentUrl: payData.paymentUrl || '',
+    accountNo: '0922010408',
     accountName: 'POLYSHOES STORE',
-    bankName: 'MB Bank (Ngân hàng Quân Đội)'
+    bankName: qrModalMode.value === 'momo' ? 'Ví điện tử MoMo' : 'MB Bank (Ngân hàng Quân Đội)'
   };
   isQrModalOpen.value = true;
-  startAutoCountdown();
+  if (qrModalMode.value === 'vietqr') {
+    startQrPaymentPolling();
+  }
 };
 
 const closeQrModal = () => {
+  stopQrPaymentPolling();
   stopAutoCountdown();
   isQrModalOpen.value = false;
 };
 
 const confirmQrPayment = async () => {
   if (qrConfirming.value || !qrModalData.value.orderId) return;
+  stopQrPaymentPolling();
   stopAutoCountdown();
   qrConfirming.value = true;
 
@@ -1043,42 +1806,11 @@ const confirmQrPayment = async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() }
     });
-    const result = await res.json();
-
-    playSuccessChime();
-    isQrModalOpen.value = false;
-
-    orderId.value = qrModalData.value.orderId;
-    orderCode.value = qrModalData.value.maHoaDon;
-
-    // Lưu vào danh sách đơn gần đây để tra cứu
-    try {
-      const orders = JSON.parse(localStorage.getItem('ps_orders') || '[]');
-      orders.unshift({
-        id: orderCode.value,
-        orderId: orderId.value,
-        info: {
-          name: f.name,
-          phone: f.phone,
-          address: fullDeliveryAddress.value,
-          note: f.note,
-          pay: f.pay,
-        },
-        items: JSON.parse(JSON.stringify(cart.items)),
-        total: qrModalData.value.amount || finalTotal.value,
-        date: new Date().toLocaleString('vi-VN'),
-      });
-      localStorage.setItem('ps_orders', JSON.stringify(orders.slice(0, 20)));
-    } catch { }
-
-    done.value = true;
-    await clearCart();
-
-    if (result?.outOfStock) {
-      notifyWarning('Sự cố tồn kho', result.message || 'Sản phẩm đã hết hàng trong kho. Đơn chuyển sang Chờ hoàn tiền!');
-    } else {
-      notifySuccess('Thanh toán thành công', 'Đơn hàng của bạn đã được thanh toán và chuyển sang Chờ xác nhận!');
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(result?.message || `Không thể xác nhận thanh toán (mã ${res.status}).`);
     }
+    await finishQrOrderSuccess(result);
   } catch (err) {
     console.error('Lỗi xác nhận thanh toán QR:', err);
     notifyError('Lỗi xác nhận', err.message || 'Không thể xác nhận thanh toán!');
@@ -1118,7 +1850,7 @@ const confirmQrPayment = async () => {
   </div>
 
   <!-- ===== Giỏ trống ===== -->
-  <div v-else-if="!cart.items.length" class="co-success">
+  <div v-else-if="!checkoutItems.length" class="co-success">
     <div class="co-success-ico empty"><i class="bi bi-bag-x"></i></div>
     <h5 class="fw-bold">Giỏ hàng đang trống</h5>
     <p class="text-muted-ps">
@@ -1166,7 +1898,7 @@ const confirmQrPayment = async () => {
             <span>Đã có tài khoản? Đăng nhập để tự điền thông tin và nhận mã giảm
               giá.</span>
           </div>
-          <RouterLink to="/khach-hang" class="btn btn-sm btn-dark rounded-pill px-3 fw-bold">
+          <RouterLink :to="{ path: '/khach-hang', query: { redirect: '/thanh-toan' } }" class="btn btn-sm btn-dark rounded-pill px-3 fw-bold">
             Đăng nhập
           </RouterLink>
         </div>
@@ -1174,87 +1906,147 @@ const confirmQrPayment = async () => {
         <!-- Thông tin giao hàng -->
         <section class="co-card mb-3">
           <h5 class="co-title">
-            <span class="co-title-ico"><i class="bi bi-geo-alt-fill"></i></span>Thông tin giao hàng
+            <span class="co-title-ico"><i class="bi bi-geo-alt-fill"></i></span>
+            {{ isLoggedIn ? 'Địa chỉ nhận hàng' : 'Thông tin nhận hàng' }}
           </h5>
 
-          <!-- Địa chỉ đã lưu (Mặc định 1 địa chỉ + Popup chọn địa chỉ khác) -->
-          <div v-if="isLoggedIn && savedAddresses.length" class="mb-4">
-            <div class="d-flex align-items-center justify-content-between mb-2">
-              <label class="co-label mb-0">
-                <i class="bi bi-geo-alt-fill text-primary me-1"></i>Địa chỉ nhận hàng mặc định
-              </label>
-              <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 py-1 fw-bold"
-                @click="isAddressModalOpen = true">
-                <i class="bi bi-arrow-repeat me-1"></i>Thay đổi
+          <!-- Đã đăng nhập: dùng sổ địa chỉ đã lưu -->
+          <template v-if="isLoggedIn">
+            <div v-if="currentSelectedSavedAddr" class="ps-address-box p-3 rounded-3 border mb-3 position-relative"
+              style="background: #ffffff; border-color: #e2e8f0; border-left: 4px solid #dc2626 !important; box-shadow: 0 1px 4px rgba(0,0,0,0.04);">
+              <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2">
+                  <span class="badge bg-danger text-white px-2 py-1" style="font-size: 11px;">
+                    <i class="bi bi-geo-alt-fill me-1"></i>Địa chỉ nhận hàng
+                  </span>
+                  <span v-if="currentSelectedSavedAddr.isDefault" class="badge bg-primary px-2 py-1" style="font-size: 11px;">Mặc định</span>
+                  <span v-else-if="selectedAddr?.startsWith('guest_') || selectedAddr === 'custom'" class="badge bg-success px-2 py-1" style="font-size: 11px;">Vừa thêm</span>
+                  <span v-else class="badge bg-secondary-subtle text-dark px-2 py-1" style="font-size: 11px;">Đã lưu</span>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-bold"
+                    style="font-size: 12px;" @click="openSelectAddressListModal">
+                    <i class="bi bi-arrow-repeat me-1"></i>Thay đổi
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-1"
+                    style="font-size: 12px;" @click="openEditAddressModal(currentSelectedSavedAddr)" title="Sửa địa chỉ này">
+                    <i class="bi bi-pencil-square"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div class="d-flex align-items-baseline gap-2 mb-1">
+                <span class="fw-bold text-dark fs-6">{{ currentSelectedSavedAddr.name }}</span>
+                <span class="text-muted small">|</span>
+                <span class="fw-semibold text-secondary small">{{ currentSelectedSavedAddr.phone }}</span>
+              </div>
+              <div class="text-secondary small">
+                <i class="bi bi-pin-map text-danger me-1"></i>{{ currentSelectedSavedAddr.address }}
+              </div>
+            </div>
+
+            <div v-else class="ps-address-empty-card p-4 rounded-3 border text-center mb-3"
+              style="background: #fafafa; border: 2px dashed #cbd5e1 !important;">
+              <div class="mb-2">
+                <div class="d-inline-flex align-items-center justify-content-center rounded-circle bg-danger-subtle text-danger" style="width: 48px; height: 48px;">
+                  <i class="bi bi-geo-alt fs-4"></i>
+                </div>
+              </div>
+              <h6 class="fw-bold text-dark mb-1">Chưa có địa chỉ nhận hàng</h6>
+              <p class="text-muted small mb-3">Vui lòng thêm địa chỉ nhận hàng để PolyShoes tính phí vận chuyển và giao giày đến bạn.</p>
+              <button type="button" class="btn btn-danger rounded-pill px-4 py-2 fw-bold shadow-sm" @click="openAddAddressModal">
+                <i class="bi bi-plus-circle me-1"></i>Thêm địa chỉ nhận hàng
               </button>
             </div>
 
-            <div class="co-selected-addr-box p-3 border rounded-3 bg-light d-flex align-items-center justify-content-between cursor-pointer"
-              style="cursor: pointer; transition: all 0.2s ease;"
-              @click="isAddressModalOpen = true"
-              title="Bấm để chọn địa chỉ khác">
-              <div class="min-w-0 me-3">
-                <div class="fw-bold text-dark small mb-1 d-flex align-items-center gap-2">
-                  <span>{{ currentSelectedSavedAddr?.name || userInfo(currentUser).name }}</span>
-                  <span>·</span>
-                  <span>{{ currentSelectedSavedAddr?.phone || userInfo(currentUser).phone }}</span>
-                  <span v-if="currentSelectedSavedAddr?.isDefault" class="badge bg-primary">Mặc định</span>
-                  <span v-else-if="selectedAddr === 'new'" class="badge bg-secondary">Địa chỉ mới</span>
-                  <span v-else class="badge bg-info text-dark">Đã lưu</span>
-                </div>
-                <div class="text-muted small text-truncate">
-                  {{ currentSelectedSavedAddr ? currentSelectedSavedAddr.address : 'Đang sử dụng địa chỉ mới tự nhập bên dưới' }}
-                </div>
+            <div class="row g-3">
+              <div class="col-12">
+                <label class="co-label">Email nhận thông báo đơn hàng <span class="text-danger">*</span></label>
+                <input v-model="f.email" type="email" class="form-control co-input"
+                  :class="{ 'is-invalid': errors.email }"
+                  placeholder="Nhập địa chỉ email để nhận hóa đơn (ví dụ: nguyenvan@gmail.com)" />
+                <div class="invalid-feedback">{{ errors.email }}</div>
               </div>
-              <span class="text-primary small fw-semibold flex-shrink-0">
-                Chọn địa chỉ khác <i class="bi bi-chevron-right ms-1"></i>
-              </span>
+              <div v-if="shippingError" class="col-12 small text-danger">{{ shippingError }}</div>
+              <div class="col-12">
+                <label class="co-label">Ghi chú (không bắt buộc)</label>
+                <textarea v-model="f.note" rows="2" class="form-control co-input"
+                  placeholder="Ghi chú về đơn hàng, thời gian nhận hàng..."></textarea>
+              </div>
             </div>
-          </div>
+          </template>
 
-          <div class="row g-3">
+          <!-- Khách vãng lai: 1 form nhập trực tiếp duy nhất -->
+          <div v-else class="row g-3">
             <div class="col-md-6">
-              <label class="co-label">Họ và tên <span class="text-danger">*</span></label>
-              <input v-model="f.name" class="form-control co-input" :readonly="lockName"
-                :class="{ 'is-invalid': errors.name, 'bg-light': lockName }" placeholder="Nhập họ tên của bạn" />
+              <label class="co-label">Họ và tên người nhận <span class="text-danger">*</span></label>
+              <input v-model="f.name" type="text" class="form-control co-input"
+                :class="{ 'is-invalid': errors.name }"
+                placeholder="Nhập họ và tên người nhận"
+                @input="errors.name = ''" />
               <div class="invalid-feedback">{{ errors.name }}</div>
             </div>
+
             <div class="col-md-6">
               <label class="co-label">Số điện thoại <span class="text-danger">*</span></label>
-              <input v-model="f.phone" class="form-control co-input" :readonly="lockPhone"
-                :class="{ 'is-invalid': errors.phone, 'bg-light': lockPhone }" placeholder="Nhập số điện thoại" />
+              <input v-model="f.phone" type="tel" maxlength="11" class="form-control co-input"
+                :class="{ 'is-invalid': errors.phone }"
+                placeholder="Nhập SĐT 10 số (VD: 0987654321)"
+                @input="errors.phone = ''" />
               <div class="invalid-feedback">{{ errors.phone }}</div>
             </div>
+
             <div class="col-12">
               <label class="co-label">Email nhận thông báo đơn hàng <span class="text-danger">*</span></label>
               <input v-model="f.email" type="email" class="form-control co-input"
                 :class="{ 'is-invalid': errors.email }"
-                placeholder="Nhập địa chỉ email để nhận hóa đơn (ví dụ: nguyenvan@gmail.com)" />
+                placeholder="Nhập địa chỉ email để nhận hóa đơn (ví dụ: nguyenvan@gmail.com)"
+                @input="errors.email = ''" />
               <div class="invalid-feedback">{{ errors.email }}</div>
             </div>
+
             <div class="col-md-6">
               <label class="co-label">Tỉnh / Thành phố <span class="text-danger">*</span></label>
-              <select v-model="provinceId" class="form-select co-input" :disabled="!provinces.length">
-                <option value="">Chọn tỉnh / thành phố</option>
-                <option v-for="p in provinces" :key="p.id" :value="String(p.id)">{{ p.name }}</option>
-              </select>
+              <SearchableSelect
+                v-model="provinceId"
+                :options="provinces"
+                value-key="id"
+                label-key="name"
+                placeholder="Chọn Tỉnh / Thành phố"
+                search-placeholder="Tìm tỉnh / thành phố..."
+                :allow-clear="false"
+                @change="errors.province = ''; errors.ward = ''"
+              />
+              <div v-if="errors.province" class="text-danger small mt-1">{{ errors.province }}</div>
             </div>
+
             <div class="col-md-6">
               <label class="co-label">Phường / Xã <span class="text-danger">*</span></label>
-              <select v-model="wardId" class="form-select co-input" :disabled="!provinceId || !wards.length">
-                <option value="">Chọn phường / xã</option>
-                <option v-for="w in wards" :key="w.id" :value="String(w.id)">{{ w.name }}</option>
-              </select>
+              <SearchableSelect
+                v-model="wardId"
+                :options="wards"
+                value-key="id"
+                label-key="name"
+                placeholder="Chọn Phường / Xã"
+                search-placeholder="Tìm phường / xã..."
+                :disabled="!provinceId || !wards.length"
+                :allow-clear="false"
+                @change="errors.ward = ''"
+              />
+              <div v-if="errors.ward" class="text-danger small mt-1">{{ errors.ward }}</div>
             </div>
+
             <div class="col-12">
-              <label class="co-label">Địa chỉ cụ thể (số nhà, tên đường) <span class="text-danger">*</span></label>
-              <input v-model="f.address" class="form-control co-input" :readonly="lockAddress" :class="{
-                'is-invalid': errors.address,
-                'bg-light': lockAddress,
-              }" placeholder="Ví dụ: 123 Nguyễn Trãi" />
+              <label class="co-label">Địa chỉ cụ thể (Số nhà, ngõ, tên đường...) <span class="text-danger">*</span></label>
+              <input v-model="f.address" type="text" class="form-control co-input"
+                :class="{ 'is-invalid': errors.address }"
+                placeholder="VD: Số 120 đường Cầu Giấy, Tòa nhà Discovery..."
+                @input="errors.address = ''" />
               <div class="invalid-feedback">{{ errors.address }}</div>
             </div>
+
             <div v-if="shippingError" class="col-12 small text-danger">{{ shippingError }}</div>
+
             <div class="col-12">
               <label class="co-label">Ghi chú (không bắt buộc)</label>
               <textarea v-model="f.note" rows="2" class="form-control co-input"
@@ -1292,14 +2084,11 @@ const confirmQrPayment = async () => {
             <span class="co-ico-box"><i class="bi bi-cash-coin"></i></span>
             <span class="flex-grow-1">
               <span class="d-block fw-semibold">Thanh toán khi nhận hàng (COD)</span>
-              <!-- <span class="d-block small text-muted">
-                Thanh toán tiền mặt trực tiếp cho nhân viên giao hàng khi nhận
-                hàng.
-              </span> -->
+              <span class="d-block small text-muted">Thanh toán tiền mặt trực tiếp khi nhận giày</span>
             </span>
           </label>
 
-          <label for="pay-vnpay" class="co-option mb-0" :class="{ active: f.pay === 'vnpay' }">
+          <label for="pay-vnpay" class="co-option" :class="{ active: f.pay === 'vnpay' }">
             <input id="pay-vnpay" v-model="f.pay" name="pay" value="vnpay" type="radio"
               class="form-check-input co-radio" />
             <span class="co-ico-box vnpay-ico-box">
@@ -1308,18 +2097,34 @@ const confirmQrPayment = async () => {
               </span>
             </span>
             <span class="flex-grow-1">
-              <span class="d-flex align-items-center gap-2 flex-wrap">
-                <span class="fw-semibold">Thanh toán qua VNPAY</span>
-                <!-- <span
-                  class="badge bg-danger-subtle text-danger"
-                  style="font-size: 0.7rem"
-                  >Khuyên dùng</span
-                > -->
+              <span class="d-block fw-semibold">Thanh toán qua VNPAY</span>
+              <span class="d-block small text-muted">Chuyển hướng tới cổng VNPAY (Thẻ ATM, Visa/Mastercard, Ví VNPAY)</span>
+            </span>
+          </label>
+
+          <label for="pay-vietqr" class="co-option" :class="{ active: f.pay === 'vietqr' }">
+            <input id="pay-vietqr" v-model="f.pay" name="pay" value="vietqr" type="radio"
+              class="form-check-input co-radio" />
+            <span class="co-ico-box vnpay-ico-box">
+              <span class="fw-bold" style="font-size: 0.78rem; letter-spacing: -0.3px">
+                <span style="color: #005baa">Viet</span><span style="color: #e11b22">QR</span>
               </span>
-              <!-- <span class="d-block small text-muted">
-                Thanh toán bảo mật qua VNPAY QR, 40+ ngân hàng nội địa hoặc thẻ
-                Visa/Mastercard.
-              </span> -->
+            </span>
+            <span class="flex-grow-1">
+              <span class="d-block fw-semibold">Chuyển khoản ngân hàng (VietQR)</span>
+              <span class="d-block small text-muted">Quét mã QR Napas 24/7 — MB Bank</span>
+            </span>
+          </label>
+
+          <label for="pay-momo" class="co-option mb-0" :class="{ active: f.pay === 'momo' }">
+            <input id="pay-momo" v-model="f.pay" name="pay" value="momo" type="radio"
+              class="form-check-input co-radio" />
+            <span class="co-ico-box momo-ico-box">
+              <span class="fw-bold" style="font-size: 0.8rem; color: #ffffff;">MoMo</span>
+            </span>
+            <span class="flex-grow-1">
+              <span class="d-block fw-semibold">Thanh toán qua Ví MoMo</span>
+              <span class="d-block small text-muted">Quét mã QR thanh toán bằng ứng dụng Ví MoMo</span>
             </span>
           </label>
         </section>
@@ -1337,7 +2142,7 @@ const confirmQrPayment = async () => {
             </div>
 
             <div class="co-items">
-              <div v-for="i in cart.items" :key="itemKey(i)" class="co-item">
+              <div v-for="i in checkoutItems" :key="itemKey(i)" class="co-item">
                 <div class="co-thumb">
                   <img v-if="itemImage(i) && !imgFailed[itemKey(i)]" :src="itemImage(i)" :alt="i.name"
                     @error="imgFailed[itemKey(i)] = true" />
@@ -1512,7 +2317,11 @@ const confirmQrPayment = async () => {
                   ? "Đang xử lý..."
                   : f.pay === "vnpay"
                     ? "Thanh toán qua VNPAY"
-                    : "Đặt hàng"
+                    : f.pay === "vietqr"
+                      ? "Thanh toán qua VietQR"
+                      : f.pay === "momo"
+                        ? "Thanh toán qua Ví MoMo"
+                        : "Đặt hàng"
               }}
               <i v-if="!submitting" class="bi bi-arrow-right ms-1"></i>
             </button>
@@ -1522,18 +2331,24 @@ const confirmQrPayment = async () => {
       </div>
     </div>
 
-    <!-- ================= MODAL QUÉT MÃ QR THANH TOÁN (VIETQR / VNPAY) ================= -->
+    <!-- ================= MODAL QUÉT MÃ QR THANH TOÁN (VIETQR / MOMO) ================= -->
     <transition name="fade">
       <div v-if="isQrModalOpen" class="qr-modal-backdrop" @click.self="closeQrModal">
-        <div class="qr-modal-card">
+        <div class="qr-modal-card" :class="{ 'is-momo-modal': qrModalMode === 'momo' }">
           <!-- Header -->
           <div class="qr-modal-header">
             <div class="qr-header-left">
-              <div class="qr-header-badge">
+              <div v-if="qrModalMode === 'momo'" class="qr-header-badge">
+                <span class="momo-badge-pill">MoMo</span>
+                <span class="momo-sub-pill">Ví điện tử MoMo</span>
+              </div>
+              <div v-else class="qr-header-badge">
                 <span class="viet-txt">Viet</span><span class="qr-txt">QR</span>
                 <span class="napas-badge">Napas 24/7</span>
               </div>
-              <h5 class="qr-header-title">Quét mã QR để thanh toán đơn hàng</h5>
+              <h5 class="qr-header-title">
+                {{ qrModalMode === 'momo' ? 'Quét mã QR MoMo để thanh toán đơn hàng' : 'Quét mã QR để thanh toán đơn hàng' }}
+              </h5>
             </div>
             <button type="button" class="btn-close-qr" @click="closeQrModal" title="Đóng">✕</button>
           </div>
@@ -1547,34 +2362,35 @@ const confirmQrPayment = async () => {
                   <img :src="qrModalData.qrUrl" class="qr-image" alt="Mã QR thanh toán" />
                 </div>
                 <div class="qr-instruction">
-                  <i class="bi bi-qr-code-scan me-1 text-primary"></i>
-                  <span>Quét bằng app ngân hàng hoặc ví điện tử bất kỳ</span>
-                </div>
-                <!-- Đếm ngược tự động -->
-                <div class="qr-auto-box" :class="{ disabled: !isAutoConfirmEnabled }">
-                  <div class="form-check form-switch d-inline-flex align-items-center gap-2 mb-1">
-                    <input class="form-check-input" type="checkbox" id="chkAutoConfirm" :checked="isAutoConfirmEnabled"
-                      @change="toggleAutoConfirm" />
-                    <label class="form-check-label small fw-semibold cursor-pointer" for="chkAutoConfirm">
-                      Tự động hoàn thành (mô phỏng quét xong)
-                    </label>
-                  </div>
-                  <div v-if="isAutoConfirmEnabled" class="qr-timer-text">
-                    Tự động hoàn thành sau: <strong class="text-danger fs-6">{{ autoCountdown }}s</strong>
-                  </div>
+                  <i class="bi bi-qr-code-scan me-1" :style="{ color: qrModalMode === 'momo' ? '#a50064' : '#0284c7' }"></i>
+                  <span>{{ qrModalMode === 'momo' ? 'Quét bằng ứng dụng Ví MoMo trên điện thoại' : 'Quét bằng app ngân hàng hoặc ví điện tử bất kỳ' }}</span>
                 </div>
               </div>
 
               <!-- Cột phải: Thông tin chuyển khoản -->
               <div class="qr-info-column">
                 <div class="qr-amount-card">
-                  <span class="qr-amount-lbl">Số tiền cần thanh toán</span>
-                  <div class="qr-amount-val">{{ money(qrModalData.amount) }}</div>
+                  <div class="d-flex align-items-center justify-content-between mb-1">
+                    <span class="qr-amount-lbl">Số tiền cần thanh toán</span>
+                    <button type="button" class="btn btn-xs py-0 px-2 rounded-pill border fw-bold"
+                      :class="isQrTest1k ? 'btn-warning text-dark' : 'btn-outline-primary'"
+                      style="font-size: 11px;"
+                      @click="toggleQrTest1k"
+                      :title="isQrTest1k ? 'Bấm để về số tiền thật' : 'Chuyển mã QR sang 1.000đ để test quét tiền'">
+                      {{ isQrTest1k ? '⚡ Đang QR Test 1.000đ (Bấm về tiền gốc)' : '⚡ Đổi QR sang 1.000đ test' }}
+                    </button>
+                  </div>
+                  <div class="qr-amount-val" :class="{ 'text-warning': isQrTest1k }">
+                    {{ money(isQrTest1k ? 1000 : qrModalData.amount) }}
+                    <span v-if="isQrTest1k" class="badge bg-warning-subtle text-warning-emphasis ms-2 fs-6 fw-normal">
+                      (Gốc: {{ money(qrModalData.amount) }})
+                    </span>
+                  </div>
                 </div>
 
                 <div class="qr-details-table">
                   <div class="qr-detail-row">
-                    <span class="detail-label">Ngân hàng:</span>
+                    <span class="detail-label">{{ qrModalMode === 'momo' ? 'Ví thanh toán:' : 'Ngân hàng:' }}</span>
                     <span class="detail-value fw-bold text-dark">{{ qrModalData.bankName }}</span>
                   </div>
                   <div class="qr-detail-row">
@@ -1582,11 +2398,11 @@ const confirmQrPayment = async () => {
                     <span class="detail-value fw-bold text-dark">{{ qrModalData.accountName }}</span>
                   </div>
                   <div class="qr-detail-row">
-                    <span class="detail-label">Số tài khoản:</span>
+                    <span class="detail-label">{{ qrModalMode === 'momo' ? 'Số ví MoMo:' : 'Số tài khoản:' }}</span>
                     <div class="detail-value-copy">
-                      <span class="fw-bold font-monospace text-primary fs-6">{{ qrModalData.accountNo }}</span>
+                      <span class="fw-bold font-monospace fs-6" :style="{ color: qrModalMode === 'momo' ? '#a50064' : '#0d6efd' }">{{ qrModalData.accountNo }}</span>
                       <button type="button" class="btn-copy-mini"
-                        @click="copyText(qrModalData.accountNo, 'Số tài khoản')">
+                        @click="copyText(qrModalData.accountNo, qrModalMode === 'momo' ? 'Số ví MoMo' : 'Số tài khoản')">
                         Sao chép
                       </button>
                     </div>
@@ -1607,7 +2423,8 @@ const confirmQrPayment = async () => {
 
                 <div class="qr-notice-card">
                   <i class="bi bi-info-circle-fill text-warning me-1"></i>
-                  <span>Hệ thống sẽ tự động cập nhật đơn hàng ngay khi bạn quét mã thanh toán.</span>
+                  <span v-if="qrModalMode === 'momo'">Sau khi quét mã chuyển khoản trên Ví MoMo (chưa nối API tự động MoMo Sandbox), bấm <strong>Tôi đã thanh toán MoMo</strong> để xác nhận đơn.</span>
+                  <span v-else>Hệ thống sẽ tự động tắt mã QR và xác nhận đơn ngay khi bạn chuyển tiền (kể cả 1k).</span>
                 </div>
 
                 <!-- Toast sao chép -->
@@ -1623,87 +2440,190 @@ const confirmQrPayment = async () => {
 
           <!-- Footer -->
           <div class="qr-modal-footer">
-            <a v-if="qrModalData.paymentUrl" :href="qrModalData.paymentUrl" target="_blank"
-              class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
-              <i class="bi bi-box-arrow-up-right"></i>
-              <span>Mở cổng VNPAY (Thẻ/Ví)</span>
-            </a>
             <div class="d-flex align-items-center gap-2 ms-auto">
               <button type="button" class="btn btn-light" @click="closeQrModal">
                 Đóng
               </button>
-              <button type="button" class="btn btn-success d-inline-flex align-items-center gap-2 fw-semibold px-4"
+              <button type="button" class="btn d-inline-flex align-items-center gap-2 fw-semibold px-4"
+                :class="qrModalMode === 'momo' ? 'btn-momo-confirm' : 'btn-success'"
                 :disabled="qrConfirming" @click="confirmQrPayment">
                 <span v-if="qrConfirming" class="spinner-border spinner-border-sm"></span>
                 <i v-else class="bi bi-check-circle-fill"></i>
-                <span>{{ qrConfirming ? 'Đang hoàn tất...' : 'Tôi đã quét mã xong' }}</span>
+                <span>{{ qrConfirming ? 'Đang hoàn tất...' : (qrModalMode === 'momo' ? 'Tôi đã thanh toán MoMo' : 'Tôi đã quét mã xong') }}</span>
               </button>
             </div>
           </div>
         </div>
       </div>
     </transition>
-    <!-- POPUP CHỌN ĐỊA CHỈ KHÁCH HÀNG (CHECKOUT ONLINE) -->
+    <!-- POPUP CHỌN / SỬA ĐỊA CHỈ KHÁCH HÀNG (CHECKOUT ONLINE) -->
     <div v-if="isAddressModalOpen" class="modal fade show d-block" style="background: rgba(0,0,0,0.5); z-index: 1055;"
       tabindex="-1" @click.self="isAddressModalOpen = false">
-      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable" style="max-width: 540px;">
-        <div class="modal-content rounded-4 border-0 shadow">
+      <div
+        class="modal-dialog modal-dialog-centered"
+        :class="{ 'modal-dialog-scrollable': !isEditingAddressInModal }"
+        style="max-width: 560px;"
+      >
+        <div
+          class="modal-content rounded-4 border-0 shadow"
+          :style="isEditingAddressInModal ? { overflow: 'visible' } : null"
+        >
           <div class="modal-header border-bottom py-3 px-4">
             <h6 class="modal-title fw-bold text-dark mb-0">
-              <i class="bi bi-geo-alt-fill text-primary me-2"></i>Chọn địa chỉ nhận hàng
+              <i class="bi bi-geo-alt-fill text-danger me-2"></i>
+              {{ isEditingAddressInModal ? (addrModalForm.id ? 'Sửa địa chỉ hiện tại' : 'Thêm địa chỉ nhận hàng mới') : 'Chọn địa chỉ nhận hàng' }}
             </h6>
             <button type="button" class="btn-close" @click="isAddressModalOpen = false"></button>
           </div>
           <div class="modal-body p-3">
-            <div class="d-flex flex-column gap-2">
+            <!-- Chế độ danh sách chọn địa chỉ -->
+            <div v-if="!isEditingAddressInModal" class="d-flex flex-column gap-2">
+              <!-- Địa chỉ custom/guest vừa thêm nếu có -->
+              <div
+                v-if="customAddress && !savedAddresses.some(x => x.id === customAddress.id)"
+                class="p-3 rounded-3 border d-flex align-items-center justify-content-between gap-2"
+                :style="selectedAddr === customAddress.id ? 'border-color: #dc2626 !important; background: #fef2f2;' : 'cursor: pointer; background: #fff;'"
+                @click="selectAddrAndClose(customAddress.id)"
+              >
+                <div class="min-w-0 me-2">
+                  <div class="fw-semibold small text-dark mb-1 d-flex align-items-center flex-wrap gap-2">
+                    <span>{{ customAddress.name }}</span>
+                    <span>·</span>
+                    <span>{{ customAddress.phone }}</span>
+                    <span class="badge bg-success">Vừa thêm</span>
+                    <span v-if="selectedAddr === customAddress.id" class="badge bg-danger">Đang chọn</span>
+                  </div>
+                  <div class="small text-muted">{{ customAddress.address }}</div>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                  <button type="button" class="btn btn-sm rounded-pill px-3 py-1 fw-bold"
+                    :class="selectedAddr === customAddress.id ? 'btn-danger' : 'btn-outline-secondary'"
+                    @click.stop="selectAddrAndClose(customAddress.id)">
+                    {{ selectedAddr === customAddress.id ? 'Đang chọn' : 'Chọn' }}
+                  </button>
+                </div>
+              </div>
+
+              <!-- Danh sách địa chỉ đã lưu -->
               <div
                 v-for="a in savedAddresses"
                 :key="a.id"
-                class="p-3 rounded-3 border d-flex align-items-center justify-content-between"
-                :style="selectedAddr === a.id ? 'border-color: #2563eb !important; background: #eff6ff;' : 'cursor: pointer; background: #fff;'"
+                class="p-3 rounded-3 border d-flex align-items-center justify-content-between gap-2"
+                :style="selectedAddr === a.id ? 'border-color: #dc2626 !important; background: #fef2f2;' : 'cursor: pointer; background: #fff;'"
                 @click="selectAddrAndClose(a.id)"
               >
                 <div class="min-w-0 me-2">
-                  <div class="fw-semibold small text-dark mb-1 d-flex align-items-center gap-2">
+                  <div class="fw-semibold small text-dark mb-1 d-flex align-items-center flex-wrap gap-2">
                     <span>{{ a.name || userInfo(currentUser).name }}</span>
                     <span>·</span>
                     <span>{{ a.phone || userInfo(currentUser).phone }}</span>
                     <span v-if="a.isDefault" class="badge bg-primary">Mặc định</span>
-                    <span v-if="selectedAddr === a.id" class="badge bg-success">Đang dùng</span>
+                    <span v-if="selectedAddr === a.id" class="badge bg-danger">Đang chọn</span>
                   </div>
                   <div class="small text-muted">{{ a.address }}</div>
                 </div>
-                <button type="button" class="btn btn-sm rounded-pill px-3 py-1 fw-bold"
-                  :class="selectedAddr === a.id ? 'btn-primary' : 'btn-outline-secondary'"
-                  @click.stop="selectAddrAndClose(a.id)">
-                  {{ selectedAddr === a.id ? 'Đang dùng' : 'Chọn' }}
-                </button>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                  <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-bold"
+                    @click.stop="openEditAddressModal(a)">
+                    Sửa
+                  </button>
+                  <button type="button" class="btn btn-sm rounded-pill px-3 py-1 fw-bold"
+                    :class="selectedAddr === a.id ? 'btn-danger' : 'btn-outline-secondary'"
+                    @click.stop="selectAddrAndClose(a.id)">
+                    {{ selectedAddr === a.id ? 'Đang chọn' : 'Chọn' }}
+                  </button>
+                </div>
               </div>
 
+              <!-- Nút thêm địa chỉ mới phong cách PolyShoes -->
               <div
                 class="p-3 rounded-3 border d-flex align-items-center justify-content-between"
-                :style="selectedAddr === 'new' ? 'border-color: #2563eb !important; background: #eff6ff;' : 'cursor: pointer; background: #fff;'"
-                @click="selectAddrAndClose('new')"
+                style="cursor: pointer; background: #fff; border-style: dashed !important; border-color: #dc2626 !important;"
+                @click="openAddAddressModal"
               >
                 <div class="d-flex align-items-center gap-2">
-                  <i class="bi bi-plus-circle text-primary fs-5"></i>
+                  <i class="bi bi-plus-circle-fill text-danger fs-5"></i>
                   <div>
-                    <div class="fw-semibold small text-dark">Nhập địa chỉ mới</div>
-                    <div class="small text-muted">Tự điền thông tin và địa chỉ giao hàng bên dưới</div>
+                    <div class="fw-semibold small text-dark">Thêm địa chỉ nhận hàng mới</div>
+                    <div class="small text-muted">Nhập thông tin người nhận và địa chỉ giao hàng</div>
                   </div>
                 </div>
-                <button type="button" class="btn btn-sm rounded-pill px-3 py-1 fw-bold"
-                  :class="selectedAddr === 'new' ? 'btn-primary' : 'btn-outline-secondary'"
-                  @click.stop="selectAddrAndClose('new')">
-                  {{ selectedAddr === 'new' ? 'Đang dùng' : 'Chọn' }}
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-bold"
+                  @click.stop="openAddAddressModal">
+                  + Thêm mới
                 </button>
               </div>
             </div>
+
+            <!-- Chế độ sửa / thêm địa chỉ -->
+            <div v-else class="row g-3 px-1 py-1">
+              <div class="col-md-6">
+                <label class="co-label">Họ và tên <span class="text-danger">*</span></label>
+                <input v-model="addrModalForm.name" class="form-control co-input" placeholder="Nhập họ và tên người nhận" />
+              </div>
+              <div class="col-md-6">
+                <label class="co-label">Số điện thoại <span class="text-danger">*</span></label>
+                <input v-model="addrModalForm.phone" class="form-control co-input" maxlength="11" placeholder="Nhập số điện thoại (VD: 0987...)" />
+              </div>
+              <div class="col-md-6">
+                <label class="co-label">Tỉnh / Thành phố <span class="text-danger">*</span></label>
+                <SearchableSelect
+                  v-model="addrModalForm.provinceId"
+                  :options="provinces"
+                  value-key="id"
+                  label-key="name"
+                  placeholder="Chọn tỉnh / thành phố"
+                  search-placeholder="Tìm tỉnh / thành phố..."
+                  :allow-clear="false"
+                  @change="onAddrModalProvinceChange"
+                />
+              </div>
+              <div class="col-md-6">
+                <label class="co-label">Phường / Xã <span class="text-danger">*</span></label>
+                <SearchableSelect
+                  v-model="addrModalForm.wardId"
+                  :options="addrModalWards"
+                  value-key="id"
+                  label-key="name"
+                  placeholder="Chọn phường / xã"
+                  search-placeholder="Tìm phường / xã..."
+                  :disabled="!addrModalForm.provinceId || !addrModalWards.length"
+                  :allow-clear="false"
+                />
+              </div>
+              <div class="col-12">
+                <label class="co-label">Địa chỉ cụ thể (số nhà, tên đường) <span class="text-danger">*</span></label>
+                <input v-model="addrModalForm.street" class="form-control co-input" placeholder="Ví dụ: Số 123 Nguyễn Trãi" @keyup.enter="saveAddrModalForm" />
+              </div>
+              <div v-if="isLoggedIn" class="col-12">
+                <div class="form-check">
+                  <input id="chkAddrModalDefault" v-model="addrModalForm.isDefault" class="form-check-input" type="checkbox" />
+                  <label class="form-check-label small fw-semibold" for="chkAddrModalDefault">
+                    Đặt làm địa chỉ nhận hàng mặc định
+                  </label>
+                </div>
+              </div>
+              <div v-if="addrModalError" class="col-12">
+                <div class="alert alert-danger small py-2 mb-0">{{ addrModalError }}</div>
+              </div>
+            </div>
           </div>
-          <div class="modal-footer border-top py-2 px-4 justify-content-end">
-            <button type="button" class="btn btn-secondary rounded-pill px-4 btn-sm" @click="isAddressModalOpen = false">
-              Đóng
+          <div class="modal-footer border-top py-2 px-4 d-flex align-items-center justify-content-between">
+            <button v-if="!isEditingAddressInModal" type="button" class="btn btn-outline-danger rounded-pill px-3 btn-sm fw-bold" @click="openAddAddressModal">
+              <i class="bi bi-plus-circle me-1"></i>Thêm địa chỉ mới
             </button>
+            <button v-else type="button" class="btn btn-outline-secondary rounded-pill px-3 btn-sm fw-bold" :disabled="addrModalSaving" @click="isEditingAddressInModal = false">
+              <i class="bi bi-arrow-left me-1"></i>Quay lại
+            </button>
+            <div class="d-flex align-items-center gap-2 ms-auto">
+              <button v-if="isEditingAddressInModal" type="button" class="btn btn-danger rounded-pill px-4 btn-sm fw-bold" :disabled="addrModalSaving" @click="saveAddrModalForm">
+                <span v-if="addrModalSaving" class="spinner-border spinner-border-sm me-1"></span>
+                {{ addrModalSaving ? 'Đang lưu...' : 'Lưu địa chỉ' }}
+              </button>
+              <button v-else type="button" class="btn btn-secondary rounded-pill px-4 btn-sm" @click="isAddressModalOpen = false">
+                Đóng
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1895,10 +2815,50 @@ const confirmQrPayment = async () => {
   border: 1px solid #e2e8f0;
 }
 
+.momo-ico-box {
+  background: linear-gradient(135deg, #a50064, #d82d8b);
+  border: 1px solid #a50064;
+}
+
+.is-momo-modal .qr-modal-header {
+  background: #fdf2f8;
+  border-bottom-color: #fbcfe8;
+}
+
+.momo-badge-pill {
+  background: #a50064;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.92rem;
+  padding: 2px 10px;
+  border-radius: 6px;
+}
+
+.momo-sub-pill {
+  background: #fce7f3;
+  color: #9d174d;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.btn-momo-confirm {
+  background: #a50064;
+  border-color: #a50064;
+  color: #ffffff;
+}
+
+.btn-momo-confirm:hover:not(:disabled) {
+  background: #880e4f;
+  border-color: #880e4f;
+  color: #ffffff;
+}
+
 /* ===== Right column ===== */
 .co-sticky {
   position: sticky;
-  top: 1rem;
+  top: 104px;
 }
 
 .co-cart-head {

@@ -228,7 +228,6 @@ const specs = computed(() => {
     { label: "Thương hiệu", value: p.tenThuongHieu },
     { label: "Loại giày", value: p.tenLoaiGiay },
     { label: "Chất liệu", value: p.tenChatLieu },
-    { label: "Đế giày", value: p.tenDeGiay },
     { label: "Xuất xứ", value: p.tenXuatXu },
     { label: "Giới tính", value: p.tenGioiTinh || p.gioiTinh },
     { label: "Kiểu dáng", value: p.tenKieuDang },
@@ -309,6 +308,45 @@ function decQty() {
   addError.value = "";
 }
 
+function resolveMaxQty() {
+  const rawMax = selectedVariant.value
+    ? Number(selectedVariant.value.stock || 0)
+    : (totalStock.value > 0 ? totalStock.value : Infinity);
+  return rawMax > 0 ? rawMax : 1;
+}
+
+function onQtyInput(e) {
+  const raw = String(e?.target?.value ?? "").trim();
+  if (raw === "") return;
+  const parsed = parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return;
+  const max = resolveMaxQty();
+  if (parsed > max) {
+    qty.value = max;
+    if (e?.target) e.target.value = max;
+    addError.value = `Chỉ còn ${max} sản phẩm trong kho.`;
+  } else {
+    qty.value = parsed;
+    addError.value = "";
+  }
+}
+
+function onQtyBlur(e) {
+  const raw = String(e?.target?.value ?? "").trim();
+  const parsed = parseInt(raw, 10);
+  const max = resolveMaxQty();
+  if (!Number.isFinite(parsed) || parsed < 1) {
+    qty.value = 1;
+    if (e?.target) e.target.value = 1;
+    addError.value = "";
+    return;
+  }
+  const clamped = Math.min(parsed, max);
+  qty.value = clamped;
+  if (e?.target) e.target.value = clamped;
+  addError.value = parsed > max ? `Chỉ còn ${max} sản phẩm trong kho.` : "";
+}
+
 async function add(goCart = false) {
   if (colors.value.length > 0 && !selectedColor.value) {
     addError.value = "Vui lòng chọn màu sắc trước.";
@@ -359,7 +397,7 @@ async function add(goCart = false) {
       router.push("/gio-hang");
     } else {
       added.value = true;
-      addSuccessMessage.value = res?.message || "Đã thêm sản phẩm vào giỏ hàng";
+      addSuccessMessage.value = res?.message || "Đã thêm sản phẩm vào giỏ hàng thành công!";
       setTimeout(() => {
         added.value = false;
         addSuccessMessage.value = "";
@@ -370,6 +408,54 @@ async function add(goCart = false) {
   } finally {
     adding.value = false;
   }
+}
+
+function buyNow() {
+  if (colors.value.length > 0 && !selectedColor.value) {
+    addError.value = "Vui lòng chọn màu sắc trước.";
+    return;
+  }
+  if (!selectedVariant.value) {
+    addError.value = "Vui lòng chọn size trước khi mua ngay.";
+    return;
+  }
+  const stock = Number(selectedVariant.value.stock || 0);
+  if (stock <= 0) {
+    addError.value = "Sản phẩm này đã hết hàng.";
+    return;
+  }
+  const parsedQty = parseInt(String(qty.value ?? ""), 10);
+  if (!Number.isFinite(parsedQty) || parsedQty < 1) {
+    addError.value = "Số lượng mua phải lớn hơn 0.";
+    return;
+  }
+  if (parsedQty > stock) {
+    qty.value = stock;
+    addError.value = `Chỉ còn ${stock} sản phẩm trong kho.`;
+    return;
+  }
+
+  addError.value = "";
+  const buyItem = {
+    id: selectedVariant.value.id,
+    idSanPhamChiTiet: selectedVariant.value.id,
+    variantId: selectedVariant.value.id,
+    productId: product.value.id,
+    name: product.value.tenSanPham,
+    brand: product.value.tenThuongHieu || "",
+    color: selectedVariant.value.color || "",
+    size: selectedVariant.value.size || "",
+    qty: parsedQty,
+    price: displayPrice.value,
+    stock,
+    img:
+      selectedVariant.value.img ||
+      displayImg.value ||
+      product.value?.img ||
+      null,
+  };
+  sessionStorage.setItem("ps_buy_now_item", JSON.stringify(buyItem));
+  router.push({ path: "/thanh-toan", query: { mode: "buy-now" } });
 }
 </script>
 
@@ -610,8 +696,15 @@ async function add(goCart = false) {
                 </button>
                 <input
                   class="qty-input text-center border-0 fw-semibold"
+                  type="number"
+                  min="1"
+                  :max="currentStock > 0 ? currentStock : undefined"
                   :value="qty"
-                  readonly
+                  :disabled="adding"
+                  @input="onQtyInput"
+                  @blur="onQtyBlur"
+                  @change="onQtyBlur"
+                  @keydown.enter="$event.target.blur()"
                 />
                 <button
                   type="button"
@@ -664,7 +757,7 @@ async function add(goCart = false) {
             <button
               class="btn btn-action-compact btn-buy-compact"
               :disabled="adding || !inStock"
-              @click="add(true)"
+              @click="buyNow()"
             >
               <i class="bi bi-lightning-charge-fill me-1"></i>
               <span>Mua ngay</span>
@@ -1093,11 +1186,18 @@ async function add(goCart = false) {
 }
 
 .qty-input {
-  width: 44px;
+  width: 56px;
   height: 100%;
   font-size: 0.95rem;
   background: transparent;
   color: #1e293b;
+  outline: none;
+  -moz-appearance: textfield;
+}
+.qty-input::-webkit-outer-spin-button,
+.qty-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 
 /* Nút hành động */

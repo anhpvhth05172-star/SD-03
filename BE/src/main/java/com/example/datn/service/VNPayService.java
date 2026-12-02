@@ -8,8 +8,10 @@ import com.example.datn.dto.VNPayPaymentResponse;
 import com.example.datn.entity.HoaDon;
 import com.example.datn.entity.KhachHang;
 import com.example.datn.entity.LichSuHoaDon;
+import com.example.datn.entity.PhuongThucThanhToan;
 import com.example.datn.repository.HoaDonRepository;
 import com.example.datn.repository.LichSuHoaDonRepository;
+import com.example.datn.repository.PhuongThucThanhToanRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.net.URLEncoder;
@@ -24,8 +26,12 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.TimeZone;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,7 +53,15 @@ public class VNPayService {
     private final HoaDonService hoaDonService;
     private final HoaDonRepository hoaDonRepository;
     private final LichSuHoaDonRepository lichSuHoaDonRepository;
+    private final PhuongThucThanhToanRepository phuongThucThanhToanRepository;
     private final EmailService emailService;
+
+    @Value("${sepay.webhook.api-key:}")
+    private String sepayWebhookApiKey;
+
+    private static final Pattern MA_HOA_DON_PATTERN = Pattern.compile("(?i)(HD\\s*[A-Za-z0-9_-]+)");
+    private final Map<String, BigDecimal> sepayPendingMemoAmounts = new ConcurrentHashMap<>();
+    private final Map<String, Long> activeListeningMemos = new ConcurrentHashMap<>();
 
     /**
      * Bước 1: Tạo đơn CHO_THANH_TOAN và sinh URL thanh toán VNPay.
@@ -67,11 +81,7 @@ public class VNPayService {
         }
 
         String paymentUrl = buildPaymentUrl(httpRequest, hoaDon.getMaHoaDon(), soTien);
-
-        String qrUrl = String.format("https://img.vietqr.io/image/MB-0987654321-compact2.png?amount=%.0f&addInfo=%s&accountName=%s",
-            soTien.doubleValue(),
-            URLEncoder.encode(hoaDon.getMaHoaDon(), StandardCharsets.UTF_8),
-            URLEncoder.encode("POLYSHOES STORE", StandardCharsets.UTF_8));
+        String qrUrl = buildQrUrl(hoaDon.getMaHoaDon(), soTien);
 
         return VNPayPaymentResponse.builder()
             .status("OK")
@@ -82,6 +92,58 @@ public class VNPayService {
             .amount(soTien)
             .qrUrl(qrUrl)
             .build();
+    }
+
+    /** Tạo lại liên kết thanh toán cho đơn đang ở trạng thái CHO_THANH_TOAN. */
+    @Transactional
+    public VNPayPaymentResponse retryPaymentAndUrl(HttpServletRequest httpRequest, Long id) {
+        return retryPaymentAndUrl(httpRequest, id, null);
+    }
+
+    /** Tạo lại liên kết thanh toán (cho phép đổi phương thức thanh toán) cho đơn CHO_THANH_TOAN. */
+    @Transactional
+    public VNPayPaymentResponse retryPaymentAndUrl(
+        HttpServletRequest httpRequest,
+        Long id,
+        Long idPhuongThucThanhToan
+    ) {
+        HoaDon hoaDon = hoaDonRepository.findById(id)
+            .filter(h -> !h.isDaXoa())
+            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+        if (!"CHO_THANH_TOAN".equals(hoaDon.getTrangThai())) {
+            throw new IllegalArgumentException("Chỉ có thể thanh toán lại đơn hàng đang ở trạng thái Chờ thanh toán");
+        }
+        BigDecimal soTien = hoaDon.getTienSauGiamGia();
+        if (soTien == null || soTien.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException("Số tiền thanh toán phải lớn hơn 0");
+        }
+        if (idPhuongThucThanhToan != null) {
+            PhuongThucThanhToan pttt = phuongThucThanhToanRepository.findById(idPhuongThucThanhToan)
+                .orElseThrow(() -> new IllegalArgumentException("Phương thức thanh toán không hợp lệ"));
+            hoaDon.setPhuongThucThanhToan(pttt);
+        }
+        hoaDon.setNgayCapNhat(LocalDateTime.now());
+        hoaDonRepository.save(hoaDon);
+
+        String paymentUrl = buildPaymentUrl(httpRequest, hoaDon.getMaHoaDon(), soTien);
+        String qrUrl = buildQrUrl(hoaDon.getMaHoaDon(), soTien);
+
+        return VNPayPaymentResponse.builder()
+            .status("OK")
+            .message("Tạo lại liên kết thanh toán thành công")
+            .paymentUrl(paymentUrl)
+            .orderId(hoaDon.getId())
+            .maHoaDon(hoaDon.getMaHoaDon())
+            .amount(soTien)
+            .qrUrl(qrUrl)
+            .build();
+    }
+
+    private String buildQrUrl(String maHoaDon, BigDecimal soTien) {
+        return String.format("https://img.vietqr.io/image/MB-0922010408-compact2.png?amount=%.0f&addInfo=%s&accountName=%s",
+            soTien.doubleValue(),
+            URLEncoder.encode(maHoaDon, StandardCharsets.UTF_8),
+            URLEncoder.encode("POLYSHOES STORE", StandardCharsets.UTF_8));
     }
 
     @Transactional
@@ -110,19 +172,18 @@ public class VNPayService {
         hoaDon.setNgayCapNhat(LocalDateTime.now());
         hoaDonRepository.save(hoaDon);
 
-        try {
-            hoaDonService.guiEmailHoaDonTuDong(hoaDon, null);
-        } catch (Exception ex) {
-            log.warn("Lỗi gửi email xác nhận đơn QR {}: {}", hoaDon.getMaHoaDon(), ex.getMessage());
-        }
+        boolean outOfStock = hoaDon.getGhiChu() != null && hoaDon.getGhiChu().contains("CẢNH BÁO TỒN KHO");
+        String msg = outOfStock
+            ? "Thanh toán thành công, nhưng một số sản phẩm tạm hết hàng. Đơn hàng #" + hoaDon.getMaHoaDon() + " đã chuyển sang Chờ xác nhận để nhân viên liên hệ."
+            : "Xác nhận thanh toán thành công! Đơn hàng #" + hoaDon.getMaHoaDon() + " đang ở trạng thái Chờ xác nhận.";
 
         return VNPayCallbackResponse.builder()
             .success(true)
-            .outOfStock(false)
+            .outOfStock(outOfStock)
             .orderId(hoaDon.getId())
             .maHoaDon(hoaDon.getMaHoaDon())
             .amount(hoaDon.getTienSauGiamGia())
-            .message("Xác nhận thanh toán thành công! Đơn hàng #" + hoaDon.getMaHoaDon() + " đang ở trạng thái Chờ xác nhận.")
+            .message(msg)
             .build();
     }
 
@@ -206,11 +267,6 @@ public class VNPayService {
                 hoaDonRepository.save(hoaDon);
 
                 log.info("VNPay thành công → đơn {} chuyển sang CHO_XAC_NHAN (GD: {})", maHoaDon, vnpTransactionNo);
-                try {
-                    hoaDonService.guiEmailHoaDonTuDong(hoaDon, null);
-                } catch (Exception ex) {
-                    log.warn("Lỗi gửi email xác nhận đơn VNPay {}: {}", maHoaDon, ex.getMessage());
-                }
             } else {
                 log.info("VNPay callback đã xử lý trước đó cho đơn {}", maHoaDon);
             }
@@ -318,5 +374,165 @@ public class VNPayService {
             case "79" -> "Nhập sai mật khẩu thanh toán quá số lần quy định.";
             default -> "Giao dịch không thành công (Mã lỗi: " + responseCode + ").";
         };
+    }
+
+    @Transactional
+    public Map<String, Object> kiemTraTrangThaiThanhToan(Long id) {
+        HoaDon hoaDon = hoaDonRepository.findById(id)
+            .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn hàng #" + id));
+        boolean paid = !"CHO_THANH_TOAN".equals(hoaDon.getTrangThai()) && !"DA_HUY".equals(hoaDon.getTrangThai());
+
+        // Nếu đơn online đang ở CHO_THANH_TOAN, kiểm tra xem có memo SePay đã được chuyển tiền (kể cả 1k)
+        if (!paid && hoaDon.getMaHoaDon() != null) {
+            String key = hoaDon.getMaHoaDon().trim().toUpperCase();
+            activeListeningMemos.put(key, System.currentTimeMillis() + 10 * 60 * 1000L);
+            BigDecimal received = sepayPendingMemoAmounts.get(key);
+            if (received != null && received.compareTo(BigDecimal.ZERO) > 0) {
+                try {
+                    hoaDonService.xacNhanThanhToanVNPay(hoaDon.getId());
+                    hoaDon = hoaDonRepository.findById(hoaDon.getId()).orElse(hoaDon);
+                    paid = true;
+                    sepayPendingMemoAmounts.remove(key);
+                    activeListeningMemos.remove(key);
+                    log.info("Polling kiemTraTrangThaiThanhToan: khớp pending memo SePay {} ({}đ) -> xác nhận thanh toán đơn #{}",
+                        key, received, id);
+                } catch (Exception e) {
+                    log.error("Lỗi xác nhận thanh toán đơn #{} từ pending memo: {}", id, e.getMessage());
+                }
+            }
+        }
+
+        return Map.of(
+            "paid", paid,
+            "trangThai", hoaDon.getTrangThai() != null ? hoaDon.getTrangThai() : "",
+            "orderId", hoaDon.getId(),
+            "maHoaDon", hoaDon.getMaHoaDon() != null ? hoaDon.getMaHoaDon() : "",
+            "amount", hoaDon.getTienSauGiamGia() != null ? hoaDon.getTienSauGiamGia() : BigDecimal.ZERO
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> xuLyWebhookSepay(Map<String, Object> payload, String authHeader) {
+        if (sepayWebhookApiKey != null && !sepayWebhookApiKey.isBlank()) {
+            String expected = sepayWebhookApiKey.trim();
+            String token = authHeader == null ? "" : authHeader.trim();
+            if (token.regionMatches(true, 0, "Apikey ", 0, 7)) {
+                token = token.substring(7).trim();
+            } else if (token.regionMatches(true, 0, "Bearer ", 0, 7)) {
+                token = token.substring(7).trim();
+            }
+            if (!expected.equals(token)) {
+                throw new SecurityException("API key SePay không hợp lệ");
+            }
+        }
+
+        if (payload == null) {
+            return Map.of("success", false, "message", "Payload trống");
+        }
+
+        String transferType = String.valueOf(payload.getOrDefault("transferType", "in"));
+        if (!"in".equalsIgnoreCase(transferType)) {
+            return Map.of("success", true, "ignored", true, "message", "Bỏ qua giao dịch tiền ra");
+        }
+
+        String content = String.valueOf(payload.getOrDefault("content", payload.getOrDefault("description", "")));
+        BigDecimal transferAmount = BigDecimal.ZERO;
+        Object rawAmount = payload.get("transferAmount");
+        if (rawAmount != null) {
+            try {
+                transferAmount = new BigDecimal(String.valueOf(rawAmount));
+            } catch (NumberFormatException ignored) {}
+        }
+
+        Matcher matcher = MA_HOA_DON_PATTERN.matcher(content);
+        HoaDon hoaDon = null;
+        String matchedCode = null;
+        while (matcher.find()) {
+            String code = matcher.group(1).toUpperCase().replaceAll("\\s+", "");
+            if (matchedCode == null) matchedCode = code;
+            hoaDon = hoaDonRepository.findByMaHoaDon(code).orElse(null);
+            if (hoaDon != null) break;
+        }
+
+        // Nếu chưa tìm thấy bằng regex, kiểm tra xem nội dung chuyển khoản có chứa memo đang được POS/FE lắng nghe không
+        if (matchedCode == null) {
+            String cleanContent = content.toUpperCase().replaceAll("\\s+", "");
+            long now = System.currentTimeMillis();
+            for (Map.Entry<String, Long> entry : activeListeningMemos.entrySet()) {
+                if (entry.getValue() > now) {
+                    String cleanKey = entry.getKey().replaceAll("\\s+", "");
+                    if (cleanContent.contains(cleanKey)) {
+                        matchedCode = entry.getKey();
+                        hoaDon = hoaDonRepository.findByMaHoaDon(matchedCode).orElse(null);
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (hoaDon == null) {
+            if (matchedCode != null && transferAmount.compareTo(BigDecimal.ZERO) > 0) {
+                final BigDecimal amt = transferAmount;
+                sepayPendingMemoAmounts.merge(matchedCode, amt, BigDecimal::add);
+                log.info("SePay webhook (POS/chờ): ghi nhận chuyển khoản {}đ cho mã {}", transferAmount, matchedCode);
+                return Map.of("success", true, "matched", true, "pendingMemo", matchedCode, "amount", transferAmount);
+            }
+            log.info("SePay webhook: không tìm thấy mã hóa đơn trong nội dung '{}'", content);
+            return Map.of("success", true, "matched", false, "message", "Không tìm thấy đơn hàng tương ứng");
+        }
+
+        // Theo yêu cầu: Chỉ cần chuyển tiền (kể cả 1k hoặc bất kỳ số tiền nào > 0) là tự động xác nhận thanh toán thành công và tắt QR
+        if (transferAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            log.warn("SePay webhook: số tiền chuyển không hợp lệ ({}) cho đơn {}", transferAmount, hoaDon.getMaHoaDon());
+            return Map.of("success", true, "matched", true, "paid", false, "message", "Số tiền chuyển không hợp lệ");
+        }
+
+        BigDecimal requiredAmount = hoaDon.getTienSauGiamGia() != null ? hoaDon.getTienSauGiamGia() : BigDecimal.ZERO;
+        if ("CHO_THANH_TOAN".equals(hoaDon.getTrangThai())) {
+            hoaDonService.xacNhanThanhToanVNPay(hoaDon.getId());
+            hoaDon = hoaDonRepository.findById(hoaDon.getId()).orElse(hoaDon);
+            String refCode = String.valueOf(payload.getOrDefault("referenceCode", payload.getOrDefault("id", "")));
+            String sepayNote = String.format("[SePay chuyển khoản thành công | GD: %s | Đã nhận: %,.0fđ / Đơn: %,.0fđ]",
+                refCode, transferAmount, requiredAmount);
+            String currentNote = hoaDon.getGhiChu() != null ? hoaDon.getGhiChu().trim() : "";
+            String updatedNote = currentNote.isEmpty() ? sepayNote : currentNote + " " + sepayNote;
+            if (updatedNote.length() > 1000) updatedNote = updatedNote.substring(0, 1000);
+            hoaDon.setGhiChu(updatedNote);
+            hoaDon.setNgayCapNhat(LocalDateTime.now());
+            hoaDonRepository.save(hoaDon);
+            log.info("SePay webhook: đã xác nhận thanh toán đơn {} (nhận {}đ / giá trị {}đ)",
+                hoaDon.getMaHoaDon(), transferAmount, requiredAmount);
+        }
+
+        // Đồng thời lưu vào pending memo để nếu FE đang polling theo memo cũng nhận được kết quả ngay
+        sepayPendingMemoAmounts.put(hoaDon.getMaHoaDon().toUpperCase(), transferAmount);
+
+        return Map.of("success", true, "matched", true, "paid", true, "maHoaDon", hoaDon.getMaHoaDon(), "receivedAmount", transferAmount);
+    }
+
+    public Map<String, Object> kiemTraMemoSepay(String memo, BigDecimal requiredAmount, boolean consume) {
+        if (memo == null || memo.isBlank()) {
+            return Map.of("paid", false);
+        }
+        String key = memo.trim().toUpperCase();
+        activeListeningMemos.put(key, System.currentTimeMillis() + 10 * 60 * 1000L);
+
+        BigDecimal received = sepayPendingMemoAmounts.get(key);
+        // Chỉ cần có tiền chuyển vào (> 0, kể cả 1k hoặc bất kỳ số tiền nào) là chấp nhận thanh toán thành công
+        boolean paid = received != null && received.compareTo(BigDecimal.ZERO) > 0;
+
+        if (!paid) {
+            HoaDon hd = hoaDonRepository.findByMaHoaDon(key).orElse(null);
+            if (hd != null && !"CHO_THANH_TOAN".equals(hd.getTrangThai()) && !"DA_HUY".equals(hd.getTrangThai())) {
+                paid = true;
+                received = hd.getTienSauGiamGia();
+            }
+        }
+
+        if (paid && consume) {
+            sepayPendingMemoAmounts.remove(key);
+            activeListeningMemos.remove(key);
+        }
+        return Map.of("paid", paid, "memo", key, "receivedAmount", received != null ? received : BigDecimal.ZERO);
     }
 }

@@ -20,9 +20,13 @@ public class FormDataResponse {
     private List<PhieuGiamGiaOption> phieuGiamGias;
     private List<SanPhamChiTietOption> sanPhamChiTiets;
 
-    public record KhachHangOption(Long id, String ten, String soDienThoai, String email, Boolean trangThai) {}
+    public record KhachHangOption(Long id, String ten, String soDienThoai, Boolean trangThai) {}
 
-    public record NhanVienOption(Long id, String ten) {}
+    public record NhanVienOption(Long id, String ten, String maVaiTro, Boolean trangThai) {
+        public NhanVienOption(Long id, String ten) {
+            this(id, ten, null, null);
+        }
+    }
 
     public record PhuongThucOption(Long id, String ten) {}
 
