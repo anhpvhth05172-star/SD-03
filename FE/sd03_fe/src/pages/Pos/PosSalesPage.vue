@@ -29,8 +29,8 @@ const kiemTraQuyenBanHang = (actionName = 'thêm sản phẩm vào giỏ hàng')
   if (laAdmin()) return true
   if (!activeShift.value?.id) {
     notifyWarning(
-      'Chưa mở ca làm việc',
-      `Bạn đang ở Chế độ xem. Vui lòng mở ca làm việc để ${actionName} và bán hàng tại quầy!`
+      'Chưa mở ca bán hàng',
+      `Bạn đang ở Chế độ xem. Vui lòng mở ca bán hàng để ${actionName} và bán hàng tại quầy!`
     )
     openMoCaModal()
     return false
@@ -145,7 +145,7 @@ const handleMoCaSubmit = async () => {
     return
   }
   if (!moCaForm.idCaLich && dsCaChiaSan.value.length > 0) {
-    notifyWarning('Chưa chọn ca làm việc', 'Vui lòng chọn một ca được chia sẵn để bắt đầu ca làm!')
+    notifyWarning('Chưa chọn ca làm việc', 'Vui lòng chọn một ca làm việc được xếp sẵn để mở ca bán hàng!')
     return
   }
   if (!laAdmin() && selectedCa.value && !kiemTraTrongGioNhanCa(selectedCa.value)) {
@@ -164,11 +164,11 @@ const handleMoCaSubmit = async () => {
     })
     activeShift.value = res
     isMoCaModalOpen.value = false
-    const tenCa = res.tenCaLich || selectedCa.value?.ten || 'ca làm việc'
+    const tenCa = res.tenCaLich || selectedCa.value?.ten || 'ca bán hàng'
     notifySuccess('Mở ca thành công', `Đã mở ${tenCa} (${res.maCa}). Bắt đầu phiên bán hàng!`)
     window.dispatchEvent(new Event('polyshoes:shift-changed'))
   } catch (err) {
-    notifyError('Mở ca thất bại', err.message || 'Không thể mở ca làm việc')
+    notifyError('Mở ca thất bại', err.message || 'Không thể mở ca bán hàng')
   } finally {
     moCaSubmitting.value = false
   }
@@ -176,7 +176,7 @@ const handleMoCaSubmit = async () => {
 
 const openKetCaModal = async () => {
   if (!activeShift.value?.id) {
-    notifyWarning('Chưa có ca mở', 'Không có ca làm việc nào đang mở để kết ca')
+    notifyWarning('Chưa có ca mở', 'Không có ca bán hàng nào đang mở để kết ca')
     return
   }
   isKetCaModalOpen.value = true
@@ -242,7 +242,7 @@ const handleKetCaSubmit = async () => {
     })
     isKetCaModalOpen.value = false
     activeShift.value = null
-    notifySuccess('Đóng ca thành công', 'Ca làm việc đã được kết thúc và khóa sổ đối soát.')
+    notifySuccess('Đóng ca thành công', 'Ca bán hàng đã được kết thúc và khóa sổ đối soát.')
     window.dispatchEvent(new Event('polyshoes:shift-changed'))
 
     const wantPrint = await notifyConfirm(
@@ -269,10 +269,10 @@ const handleKetCaSubmit = async () => {
     if (msg.includes('CON_HD_DANG_XU_LY')) {
       notifyWarning(
         'Còn đơn hàng chưa hoàn tất',
-        'Ca làm việc vẫn còn đơn hàng tại quầy chưa được thanh toán hoặc hủy. Vui lòng kiểm tra lại trước khi đóng ca!'
+        'Ca bán hàng vẫn còn đơn hàng tại quầy chưa được thanh toán hoặc hủy. Vui lòng kiểm tra lại trước khi đóng ca!'
       )
     } else {
-      notifyError('Kết ca thất bại', msg || 'Không thể đóng ca làm việc')
+      notifyError('Kết ca thất bại', msg || 'Không thể đóng ca bán hàng')
     }
   } finally {
     ketCaSubmitting.value = false
@@ -333,8 +333,29 @@ const staffRoleLabel = computed(() => {
 const MAX_ORDERS = 5
 const POS_PENDING_STORAGE_KEY = 'polyshoes_pos_pending_orders_v1'
 const POS_ACTIVE_IDX_STORAGE_KEY = 'polyshoes_pos_active_idx_v1'
+const POS_CLIENT_ID_STORAGE_KEY = 'polyshoes_pos_client_id_v1'
 const POS_RECENT_INVOICES_KEY = 'polyshoes_pos_recent_invoices_v1'
 const POS_STAFF_SNAPSHOT_KEY = 'polyshoes_pos_staff_snapshot_v1'
+
+const getOrCreatePosClientId = () => {
+  try {
+    const existing = localStorage.getItem(POS_CLIENT_ID_STORAGE_KEY)
+    if (existing && existing.trim()) return existing.trim()
+    const generated = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
+      ? crypto.randomUUID()
+      : `pos_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+    localStorage.setItem(POS_CLIENT_ID_STORAGE_KEY, generated)
+    return generated
+  } catch {
+    return `pos_mem_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`
+  }
+}
+
+const posClientId = getOrCreatePosClientId()
+let posHoldSyncTimer = null
+let posHoldSyncSeq = 0
+let lastSyncedHoldSignature = null
+let isPosPageUnmounted = false
 
 const loadStaffSnapshotFromStorage = () => {
   try {
@@ -420,14 +441,19 @@ const syncCartPricesWithCatalog = (sourceList = allProducts.value) => {
   return
 }
 
-const setServerProductsList = (rawList) => {
+const setServerProductsList = (rawList, { fromCache = false } = {}) => {
   if (!Array.isArray(rawList)) return
   rawList.forEach(p => {
-    p._serverStock = Number(p.stock !== undefined ? p.stock : (p.soLuong || 0))
+    const rawStock = Number(p.stock !== undefined ? p.stock : (p.soLuong || 0))
+    if (!fromCache || p._serverStock === undefined || p._serverStock === null) {
+      p._serverStock = rawStock
+    }
   })
   allProducts.value = rawList
   syncCartPricesWithCatalog(rawList)
-  reconcilePendingOrdersWithServerStock()
+  if (!fromCache) {
+    reconcilePendingOrdersWithServerStock()
+  }
   recalculateAvailableStocks()
 }
 
@@ -438,7 +464,7 @@ const ensureProductInCatalog = (variant) => {
     const rawStock = Number(variant.stock !== undefined ? variant.stock : (variant.soLuong || 0))
     const cloned = {
       ...variant,
-      _serverStock: rawStock + getReservedQtyAcrossOrders(variant.id)
+      _serverStock: rawStock
     }
     allProducts.value.push(cloned)
     recalculateAvailableStocks()
@@ -510,6 +536,62 @@ const getPaymentMethodId = (methodType) => {
   return allPaymentMethods.value[0]?.id || 1
 }
 
+const buildHoldSyncItems = () => {
+  const aggregated = new Map()
+  for (const order of pendingOrders.value) {
+    if (!Array.isArray(order?.cart)) continue
+    for (const item of order.cart) {
+      const idCtsp = Number(item?.idCtsp || 0)
+      const qty = Number(item?.quantity || 0)
+      if (idCtsp > 0 && qty > 0) {
+        aggregated.set(idCtsp, (aggregated.get(idCtsp) || 0) + qty)
+      }
+    }
+  }
+  return Array.from(aggregated.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([idSanPhamChiTiet, soLuong]) => ({ idSanPhamChiTiet, soLuong }))
+}
+
+const syncPosHoldsToServer = async ({ immediate = false, force = false } = {}) => {
+  if (!getUser()) return
+  const items = buildHoldSyncItems()
+  const signature = JSON.stringify(items)
+  if (!force && signature === lastSyncedHoldSignature) return
+
+  const runSync = async () => {
+    const seq = ++posHoldSyncSeq
+    try {
+      await http.put('/hoa-don/pos-hold/sync', {
+        clientId: posClientId,
+        items
+      })
+      if (seq === posHoldSyncSeq) {
+        lastSyncedHoldSignature = signature
+      }
+    } catch (err) {
+      if (seq === posHoldSyncSeq && !isPosPageUnmounted) {
+        notifyToastWarning('Đồng bộ giữ hàng tại quầy', err?.message || 'Tồn kho thực tế vừa thay đổi, vui lòng kiểm tra lại giỏ hàng!')
+        handleDiscountChanged()
+      }
+    }
+  }
+
+  if (posHoldSyncTimer) {
+    clearTimeout(posHoldSyncTimer)
+    posHoldSyncTimer = null
+  }
+
+  if (immediate) {
+    await runSync()
+  } else {
+    posHoldSyncTimer = setTimeout(() => {
+      posHoldSyncTimer = null
+      runSync()
+    }, 120)
+  }
+}
+
 const savePendingOrdersToStorage = () => {
   if (isRestoringOrders) return
   try {
@@ -551,6 +633,7 @@ const savePendingOrdersToStorage = () => {
     if (typeof broadcastActiveOrder === 'function') {
       broadcastActiveOrder()
     }
+    syncPosHoldsToServer()
   } catch (e) {
     console.warn('Không thể lưu hóa đơn chờ vào localStorage:', e)
   }
@@ -696,7 +779,7 @@ const selectOrderTab = (index) => {
 const closeOrderTab = async (index, event) => {
   if (event) event.stopPropagation()
   if (isCheDoXem.value) {
-    notifyWarning('Chế độ xem', 'Hệ thống đang ở Chế độ xem (chưa mở ca làm việc). Bạn không thể xóa hoặc đóng hóa đơn!')
+    notifyWarning('Chế độ xem', 'Hệ thống đang ở Chế độ xem (chưa mở ca bán hàng). Bạn không thể xóa hoặc đóng hóa đơn!')
     return
   }
   const target = pendingOrders.value[index]
@@ -855,12 +938,6 @@ const broadcastActiveOrder = () => {
   } catch (err) {
     console.warn('Lỗi đồng bộ màn hình khách:', err)
   }
-}
-
-const openCustomerDisplay = () => {
-  broadcastActiveOrder()
-  const displayUrl = '/man-hinh-khach'
-  window.open(displayUrl, 'PolyShoesCustomerDisplay', 'width=1280,height=800,menubar=no,toolbar=no,location=no,status=no')
 }
 
 watch([currentOrder, activeOrderIndex, subTotal, discountAmount, finalTotal], () => {
@@ -1113,7 +1190,9 @@ const updateCartItemQty = async (item, rawNewQty, event = null) => {
   if (newQty > item.quantity) {
     let targetProd = allProducts.value.find(p => Number(p.id) === Number(item.idCtsp))
     try {
-      const freshRes = await http.get(`/v1/san-pham-chi-tiet/${item.idCtsp}`)
+      const freshRes = await http.get(`/v1/san-pham-chi-tiet/${item.idCtsp}`, {
+        params: { excludePosClientId: posClientId }
+      })
       if (freshRes?.data) {
         const fresh = freshRes.data
         if (targetProd) {
@@ -1266,7 +1345,7 @@ const handleBarcodeSearchSubmit = async () => {
 
   if (!found) {
     try {
-      const res = await http.get('/v1/san-pham-chi-tiet', { params: { search: code, size: 5 } })
+      const res = await http.get('/v1/san-pham-chi-tiet', { params: { search: code, size: 5, excludePosClientId: posClientId } })
       if (res && res.data && res.data.content && res.data.content.length > 0) {
         found = ensureProductInCatalog(res.data.content[0]) || res.data.content[0]
       }
@@ -2277,6 +2356,7 @@ const quickAddSingleProductFromModal = (product) => {
     return
   }
   addToCart(product, 1, false)
+  modalSelectedIds.value = modalSelectedIds.value.filter(id => id !== product.id)
 }
 
 const confirmModalSelection = async () => {
@@ -2544,7 +2624,7 @@ const handleScannedResult = async (decodedText) => {
             // Không phải JSON; dùng nguyên chuỗi làm mã tìm kiếm.
           }
         }
-        const res = await http.get('/v1/san-pham-chi-tiet', { params: { search: searchKey, size: 5 } })
+        const res = await http.get('/v1/san-pham-chi-tiet', { params: { search: searchKey, size: 5, excludePosClientId: posClientId } })
         if (res && res.data && res.data.content && res.data.content.length > 0) {
           found = ensureProductInCatalog(res.data.content[0]) || res.data.content[0]
         }
@@ -2961,31 +3041,24 @@ const loadProvinces = async () => {
     }
   } catch { }
 
-  // 2. Fallback ngay lập tức danh sách 63 tỉnh thành cục bộ để giao diện không bị trống
+  // 2. Tải danh sách tỉnh/thành qua API backend (đồng thời có fallback danh mục cục bộ)
+  try {
+    const list = await getProvinces()
+    if (Array.isArray(list) && list.length > 0) {
+      provincesList.value = list.map(p => ({ id: p.id, name: p.name }))
+      try {
+        sessionStorage.setItem('pos_provinces_cache', JSON.stringify(provincesList.value))
+      } catch { }
+      return
+    }
+  } catch {
+    // Fallback danh sách cục bộ bên dưới
+  }
+
   provincesList.value = DS_63_TINH_THANH.map((p, idx) => ({
     id: p.subCodes?.[0] || (idx + 1),
     name: p.ten
   }))
-
-  // 3. Tải nền bất đồng bộ từ open-api có timeout 1.2s ngắn để không nghẽn mạng
-  try {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), 1200)
-    const res = await fetch('https://provinces.open-api.vn/api/v2/p/', { signal: controller.signal })
-    clearTimeout(timer)
-    if (res.ok) {
-      const data = await res.json()
-      if (Array.isArray(data) && data.length > 0) {
-        const mapped = data.map(p => ({ id: p.code, name: p.name }))
-        provincesList.value = mapped
-        try {
-          sessionStorage.setItem('pos_provinces_cache', JSON.stringify(mapped))
-        } catch { }
-      }
-    }
-  } catch {
-    // Đã có fallback cục bộ, không gây gián đoạn
-  }
 }
 
 const onProvinceChange = async () => {
@@ -3739,7 +3812,7 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
   try {
     const [formRes, prodRes, empRes] = await Promise.allSettled([
       withRequestTimeout(http.get('/hoa-don/form-data'), 4000),
-      withRequestTimeout(http.get('/v1/san-pham-chi-tiet?page=0&size=500').then(r => r.data), 4000),
+      withRequestTimeout(http.get('/v1/san-pham-chi-tiet', { params: { page: 0, size: 500, excludePosClientId: posClientId } }).then(r => r.data), 4000),
       withRequestTimeout(http.get('/nhan-vien', { params: { page: 0, size: 100 } }), 4000)
     ])
 
@@ -3996,7 +4069,7 @@ const handleCheckout = async (options = {}) => {
   }
 
   if (!laAdmin() && !activeShift.value) {
-    notifyWarning('Chưa mở ca làm việc', 'Vui lòng mở ca làm việc trước khi thực hiện thanh toán tại quầy!')
+    notifyWarning('Chưa mở ca bán hàng', 'Vui lòng mở ca bán hàng trước khi thực hiện thanh toán tại quầy!')
     openMoCaModal()
     return
   }
@@ -4166,6 +4239,7 @@ const handleCheckout = async (options = {}) => {
       idPhuongThucThanhToan: paymentMethodId,
       idPhieuGiamGia: currentOrder.value.selectedVoucher ? currentOrder.value.selectedVoucher.id : null,
       idCaLamViec: activeShift.value?.id || null,
+      posClientId,
       chiTiet: currentOrder.value.cart.map(item => ({
         idSanPhamChiTiet: item.idCtsp,
         soLuong: item.quantity,
@@ -4297,6 +4371,7 @@ const handleCheckout = async (options = {}) => {
     reconcilePendingOrdersWithServerStock()
     recalculateAvailableStocks()
     savePendingOrdersToStorage()
+    syncPosHoldsToServer({ immediate: true, force: true })
 
     validateAndSyncHardCases({ isBeforeCheckout: false, silentToast: true })
 
@@ -4659,7 +4734,7 @@ const loadInitialData = async () => {
       if (cachedProds) {
         const parsed = JSON.parse(cachedProds)
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setServerProductsList(parsed)
+          setServerProductsList(parsed, { fromCache: true })
         }
       }
     } catch { }
@@ -4667,7 +4742,7 @@ const loadInitialData = async () => {
     // 1. Tải song song với axios client (có auth header và baseURL tự động)
     const reqs = [
       http.get('/hoa-don/form-data'),
-      http.get('/v1/san-pham-chi-tiet?page=0&size=500')
+      http.get('/v1/san-pham-chi-tiet', { params: { page: 0, size: 500, excludePosClientId: posClientId } })
     ]
 
     // Tải thuộc tính lọc song song
@@ -4768,10 +4843,10 @@ const loadInitialData = async () => {
     }
 
     if (loadedProducts.length > 0) {
-      setServerProductsList(loadedProducts)
       try {
         sessionStorage.setItem('pos_products_cache', JSON.stringify(loadedProducts))
       } catch { }
+      setServerProductsList(loadedProducts)
     }
 
     if (!restoredOrders || pendingOrders.value.length === 0) {
@@ -4779,6 +4854,7 @@ const loadInitialData = async () => {
     } else if (currentOrder.value?.customer?.id) {
       fetchAndSyncCustomerAddresses(currentOrder.value.customer, false, false)
     }
+    await syncPosHoldsToServer({ immediate: true, force: true })
 
     // Nếu quay lại màn hình POS từ các màn quản lý khác (cùng 1 tab), kiểm tra ngay 4 case khó
     if (restoredOrders || hadStaffSnapshot) {
@@ -4804,18 +4880,21 @@ let lastFocusFetchTime = 0
 
 const handleDiscountChanged = async () => {
   try {
-    const res = await http.get('/v1/san-pham-chi-tiet?page=0&size=500')
+    const res = await http.get('/v1/san-pham-chi-tiet', {
+      params: { page: 0, size: 500, excludePosClientId: posClientId }
+    })
     if (res && res.data && Array.isArray(res.data.content)) {
       const activeProds = res.data.content.filter(p => p.trangThai !== false)
-      setServerProductsList(activeProds)
       try {
         sessionStorage.setItem('pos_products_cache', JSON.stringify(activeProds))
       } catch { }
+      setServerProductsList(activeProds)
     }
   } catch (e) {
     console.warn('Lỗi tải lại sản phẩm khi đợt giảm giá thay đổi:', e)
   }
   validateAndSyncHardCases({ isBeforeCheckout: false, silentToast: false })
+  syncPosHoldsToServer()
 }
 
 const handleWindowFocusOrVisible = () => {
@@ -4845,7 +4924,8 @@ const handleCrossTabStorageSync = (e) => {
 onMounted(async () => {
   loadRecentInvoicesFromStorage()
   fetchActiveShift()
-  loadInitialData()
+  await loadInitialData()
+  broadcastActiveOrder()
   loadProvinces()
   getFreeshipConfig().then((cfg) => {
     if (cfg?.freeShipThreshold != null) freeShipThreshold.value = Number(cfg.freeShipThreshold)
@@ -4862,6 +4942,12 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  isPosPageUnmounted = true
+  if (posHoldSyncTimer) {
+    clearTimeout(posHoldSyncTimer)
+    posHoldSyncTimer = null
+    syncPosHoldsToServer({ immediate: true })
+  }
   window.removeEventListener('keydown', handleKeyDown)
   window.removeEventListener('click', handleWindowClick)
   window.removeEventListener('focus', handleWindowFocusOrVisible)
@@ -4877,7 +4963,7 @@ onUnmounted(() => {
 
 <template>
   <div class="pos-page">
-    <!-- CỤC RIÊNG BIỆT: THANH ĐIỀU HÀNH CA LÀM VIỆC & NHÂN VIÊN POS -->
+    <!-- CỤC RIÊNG BIỆT: THANH ĐIỀU HÀNH CA BÁN HÀNG & NHÂN VIÊN POS -->
     <div class="pos-top-bar">
       <div class="pos-station-info">
         <div class="pos-brand-pill">
@@ -4898,17 +4984,17 @@ onUnmounted(() => {
       </div>
 
       <div class="pos-header-actions">
-        <!-- Nút Mở / Đóng ca làm việc trên quầy POS (Chỉ hiển thị cho Nhân viên, Admin không cần mở/đóng ca) -->
+        <!-- Nút Mở / Đóng ca bán hàng trên quầy POS (Chỉ hiển thị cho Nhân viên, Admin không cần mở/đóng ca) -->
         <template v-if="!laAdmin()">
           <div v-if="activeShift" class="pos-shift-group">
             <span class="pos-shift-badge"
-              :title="`Ca làm việc ${activeShift.tenCaLich || activeShift.maCa} đang hoạt động`">
+              :title="`Ca bán hàng ${activeShift.tenCaLich || activeShift.maCa} đang hoạt động`">
               <span class="pulse-dot"></span>
               Ca: <strong>{{ activeShift.tenCaLich || activeShift.maCa }}</strong>
               <small v-if="activeShift.tenCaLich" class="pos-shift-code-tag">({{ activeShift.maCa }})</small>
             </span>
             <button type="button" class="btn-pos-close-shift" @click="openKetCaModal"
-              title="Đóng và kết ca làm việc này">
+              title="Đóng và kết ca bán hàng này">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
                 <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
@@ -4918,7 +5004,7 @@ onUnmounted(() => {
           </div>
 
           <button v-else type="button" class="btn-pos-open-shift" @click="openMoCaModal"
-            title="Mở ca làm việc mới để bắt đầu bán hàng">
+            title="Mở ca bán hàng mới để bắt đầu bán hàng">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="10"></circle>
               <line x1="12" y1="8" x2="12" y2="16"></line>
@@ -4942,16 +5028,16 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- Cảnh báo khi quầy chưa mở ca làm việc (Chỉ hiển thị cho Nhân viên ở Chế độ xem) -->
+    <!-- Cảnh báo khi quầy chưa mở ca bán hàng (Chỉ hiển thị cho Nhân viên ở Chế độ xem) -->
     <div v-if="isCheDoXem && !isLoadingShift" class="pos-no-shift-alert-banner is-view-mode">
       <div class="alert-banner-left">
         <span class="badge-view-mode-tag">CHẾ ĐỘ XEM</span>
-        <span class="view-mode-text">Bạn chưa vào ca làm việc nên chỉ có quyền tra cứu thông tin. Các thao tác bán hàng,
+        <span class="view-mode-text">Bạn chưa mở ca bán hàng nên chỉ có quyền tra cứu thông tin. Các thao tác bán hàng,
           tạo
           đơn hàng và chỉnh sửa dữ liệu đang bị khóa.</span>
       </div>
       <button type="button" class="btn-banner-open-shift btn-view-mode-red" @click="openMoCaModal">
-        <span>Vào ca làm việc ngay</span>
+        <span>Mở ca bán hàng ngay</span>
       </button>
     </div>
 
@@ -5002,12 +5088,6 @@ onUnmounted(() => {
               </div>
 
               <div class="cart-right-tools">
-                <button class="btn-tool-action btn-tool-display" @click="openCustomerDisplay"
-                  title="Mở màn hình hiển thị cho khách hàng (Màn hình phụ)">
-                  <i class="bi bi-display me-1"></i>
-                  <span>Màn hình khách</span>
-                </button>
-
                 <button class="btn-tool-action btn-tool-camera" @click="openQrScanner"
                   title="Quét mã sản phẩm qua Camera">
                   <span>Quét Camera</span>
@@ -5079,7 +5159,11 @@ onUnmounted(() => {
                       </td>
                       <td class="text-center">
                         <div class="price-stack" style="white-space: nowrap !important;">
-                          <span class="price-active" style="white-space: nowrap !important;">{{ formatVnd(item.price)
+                          <span
+                            class="price-active"
+                            :class="{ 'price-discounted-bold': item.originalPrice && item.originalPrice > item.price }"
+                            style="white-space: nowrap !important;"
+                          >{{ formatVnd(item.price)
                           }}</span>
                           <span v-if="item.originalPrice && item.originalPrice > item.price"
                             class="price-strikethrough">
@@ -5538,7 +5622,7 @@ onUnmounted(() => {
 
           <div class="billing-summary-block">
             <div class="bill-row">
-              <span class="bill-label">Tổng tiền hàng ({{ totalCartQty }} sản phẩm):</span>
+              <span class="bill-label">{{ productDiscountTotal > 0 ? `Tổng tiền hàng (giá gốc, ${totalCartQty} sản phẩm):` : `Tổng tiền hàng (${totalCartQty} sản phẩm):` }}</span>
               <span class="bill-val">{{ formatVnd(subTotalOriginal) }}</span>
             </div>
             <div v-if="productDiscountTotal > 0" class="bill-row row-discount">
@@ -6823,7 +6907,7 @@ onUnmounted(() => {
       </div>
     </transition>
 
-    <!-- MODAL MỞ CA LÀM VIỆC -->
+    <!-- MODAL MỞ CA BÁN HÀNG -->
     <transition name="modal-fade">
       <div v-if="isMoCaModalOpen" class="pos-modal-overlay" @click.self="isMoCaModalOpen = false">
         <div class="pos-modal-dialog pos-shift-dialog">
@@ -6837,7 +6921,7 @@ onUnmounted(() => {
                 </svg>
               </div>
               <div class="modal-title-text-group">
-                <h3>Mở ca làm việc mới</h3>
+                <h3>Mở ca bán hàng mới</h3>
                 <span class="modal-badge-count">Khai báo quỹ tiền mặt đầu ca tại quầy POS</span>
               </div>
             </div>
@@ -6847,7 +6931,7 @@ onUnmounted(() => {
           <div class="pos-modal-body">
             <div class="pos-shift-info-card">
               <div class="shift-info-item">
-                <span class="shift-info-label">Ca được chia sẵn:</span>
+                <span class="shift-info-label">Ca làm việc (theo lịch):</span>
                 <strong class="shift-info-val text-brand">{{ selectedCa?.ten || 'Tự động theo giờ hiện tại' }}</strong>
               </div>
               <div class="shift-info-item">
@@ -6894,7 +6978,7 @@ onUnmounted(() => {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="20 6 9 17 4 12"></polyline>
               </svg>
-              <span>{{ moCaSubmitting ? 'Đang mở ca...' : ('Xác nhận mở ' + (selectedCa?.ten || 'ca làm việc'))
+              <span>{{ moCaSubmitting ? 'Đang mở ca...' : ('Xác nhận mở ' + (selectedCa?.ten || 'ca bán hàng'))
               }}</span>
             </button>
           </div>
@@ -6915,7 +6999,7 @@ onUnmounted(() => {
                 </svg>
               </div>
               <div class="modal-title-text-group">
-                <h3>Kết thúc ca làm việc & Đối soát</h3>
+                <h3>Kết thúc ca bán hàng & Đối soát</h3>
                 <span class="modal-badge-count">Ca: {{ activeShift?.maCa }} • Mở lúc: {{
                   formatDateTime(activeShift?.thoiGianMo) }}</span>
               </div>
@@ -6936,7 +7020,7 @@ onUnmounted(() => {
               v-if="ketCaSummary.hoaDonDangXuLy && ketCaSummary.hoaDonDangXuLy.length > 0">
               <div class="pending-alert-icon">⚠️</div>
               <div class="pending-alert-content">
-                <strong>Ca làm việc còn {{ ketCaSummary.hoaDonDangXuLy.length }} đơn hàng chưa hoàn tất:</strong>
+                <strong>Ca bán hàng còn {{ ketCaSummary.hoaDonDangXuLy.length }} đơn hàng chưa hoàn tất:</strong>
                 <span class="pending-order-codes">{{ ketCaSummary.hoaDonDangXuLy.join(', ') }}</span>
                 <p>Vui lòng xử lý thanh toán hoặc hủy đơn chờ trên quầy trước khi đóng ca để đối soát két tiền chính
                   xác!

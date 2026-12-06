@@ -378,7 +378,7 @@ export const inBienLaiDoiSoatK80 = (caData, tongKetData) => {
 }
 
 /**
- * In Biên bản Bàn giao & Đối soát ca làm việc (Khổ A4 chuẩn) qua iframe ẩn
+ * In Biên bản Bàn giao & Đối soát ca bán hàng (Khổ A4 chuẩn) qua iframe ẩn
  */
 export const inBienBanDoiSoatA4 = (caData, tongKetData) => {
   const ca = caData || {}
@@ -612,13 +612,13 @@ export const inBienBanDoiSoatA4 = (caData, tongKetData) => {
     </div>
 
     <div class="doc-title">
-      <h1>BIÊN BẢN BÀN GIAO & ĐỐI SOÁT CA LÀM VIỆC</h1>
+      <h1>BIÊN BẢN BÀN GIAO & ĐỐI SOÁT CA BÁN HÀNG</h1>
       <p>Số: ${maCa} • Thời gian lập biên bản: ${formatDateTime(new Date())}</p>
     </div>
 
     <div class="info-box">
       <div class="info-row">
-        <span class="info-k">Mã ca làm việc:</span>
+        <span class="info-k">Mã ca bán hàng:</span>
         <strong class="info-v">${maCa}</strong>
       </div>
       <div class="info-row">
@@ -662,7 +662,7 @@ export const inBienBanDoiSoatA4 = (caData, tongKetData) => {
           <td class="text-center">1</td>
           <td><b>Tiền mặt ban đầu trong két</b> (Quỹ thối đầu ca)</td>
           <td class="text-right font-bold">${formatVnd(tienDauCa)}</td>
-          <td>Khai báo lúc mở ca làm việc</td>
+          <td>Khai báo lúc mở ca bán hàng</td>
         </tr>
         <tr>
           <td class="text-center">2</td>

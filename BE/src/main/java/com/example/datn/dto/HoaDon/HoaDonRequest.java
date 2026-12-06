@@ -35,5 +35,7 @@ public class HoaDonRequest {
     private Integer toDistrictId;
     private String toWardCode;
 
+    private String posClientId;
+
     private List<ChiTietHoaDonRequest> chiTiet;
 }

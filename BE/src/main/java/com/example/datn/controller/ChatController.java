@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,6 +49,26 @@ public class ChatController {
         return chatService.layHoiThoaiNhanVien(idKhachHang, maAnDanh);
     }
 
+    @GetMapping("/khach/hoi-thoai/hien-tai")
+    public ResponseEntity<HoiThoaiDTO> layHoiThoaiKhachHienTai(
+        @RequestHeader(value = "X-Ma-An-Danh", required = false) String maAnDanh,
+        Authentication auth
+    ) {
+        Long idKhachHang = idKhachHangIfDangNhap(auth);
+        HoiThoaiDTO dto = chatService.layHoiThoaiNhanVienDangMo(idKhachHang, maAnDanh);
+        return dto == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(dto);
+    }
+
+    @GetMapping("/khach/hoi-thoai/{id}")
+    public HoiThoaiDTO chiTietHoiThoaiKhach(
+        @PathVariable Long id,
+        @RequestHeader(value = "X-Ma-An-Danh", required = false) String maAnDanh,
+        Authentication auth
+    ) {
+        Long idKhachHang = idKhachHangIfDangNhap(auth);
+        return chatService.chiTietHoiThoaiKhach(id, idKhachHang, maAnDanh);
+    }
+
     @PostMapping("/khach/hoi-thoai/{id}/tin-nhan")
     public TinNhanDTO guiTinKhach(
         @PathVariable Long id,
@@ -81,14 +102,40 @@ public class ChatController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/khach/hoi-thoai/{id}/danh-gia")
+    public HoiThoaiDTO danhGiaHoiThoaiKhach(
+        @PathVariable Long id,
+        @RequestBody Map<String, Object> body,
+        @RequestHeader(value = "X-Ma-An-Danh", required = false) String maAnDanh,
+        Authentication auth
+    ) {
+        Long idKhachHang = idKhachHangIfDangNhap(auth);
+        Integer soSao = null;
+        Object rawSao = body == null ? null : body.get("soSao");
+        if (rawSao instanceof Number n) {
+            soSao = n.intValue();
+        } else if (rawSao != null) {
+            try {
+                soSao = Integer.parseInt(String.valueOf(rawSao).trim());
+            } catch (NumberFormatException ignored) {
+                throw new IllegalArgumentException("Số sao đánh giá phải từ 1 đến 5");
+            }
+        }
+        String nhanXet = body != null && body.get("nhanXet") != null
+            ? String.valueOf(body.get("nhanXet"))
+            : null;
+        return chatService.danhGiaHoiThoai(id, idKhachHang, maAnDanh, soSao, nhanXet);
+    }
+
     @PostMapping("/khach/lien-ket")
-    public HoiThoaiDTO lienKetSauDangNhap(
+    public ResponseEntity<HoiThoaiDTO> lienKetSauDangNhap(
         @RequestBody(required = false) Map<String, String> body,
         Authentication auth
     ) {
         Long idKhachHang = idKhachHangBatBuoc(auth);
         String maAnDanh = body == null ? null : body.get("maAnDanh");
-        return chatService.lienKetVaDangNhap(idKhachHang, maAnDanh);
+        HoiThoaiDTO dto = chatService.lienKetVaDangNhap(idKhachHang, maAnDanh);
+        return dto == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(dto);
     }
 
     // ---- Nhân viên ----
@@ -130,6 +177,11 @@ public class ChatController {
     @PostMapping("/nhan-vien/hoi-thoai/{id}/tiep-nhan")
     public HoiThoaiDTO tiepNhanHoiThoai(@PathVariable Long id, Authentication auth) {
         return chatService.tiepNhanHoiThoai(id, idNhanVien(auth));
+    }
+
+    @PutMapping("/nhan-vien/hoi-thoai/{id}/da-xu-ly")
+    public HoiThoaiDTO danhDauDaXuLyDanhGia(@PathVariable Long id, Authentication auth) {
+        return chatService.danhDauDaXuLyDanhGia(id, idNhanVien(auth));
     }
 
     // ---- AI ----
@@ -185,6 +237,16 @@ public class ChatController {
     ) {
         Long idKhachHang = idKhachHangIfDangNhap(auth);
         return chatService.layTinAI(id, idKhachHang, maAnDanh, tuId);
+    }
+
+    @DeleteMapping("/ai/lich-su")
+    public ResponseEntity<Void> xoaLichSuAI(
+        @RequestHeader(value = "X-Ma-An-Danh", required = false) String maAnDanh,
+        Authentication auth
+    ) {
+        Long idKhachHang = idKhachHangIfDangNhap(auth);
+        chatService.xoaLichSuAI(idKhachHang, maAnDanh);
+        return ResponseEntity.noContent().build();
     }
 
     // ---- helpers ----

@@ -102,7 +102,13 @@ const loadPopupFromStorage = () => {
   try {
     const raw = localStorage.getItem('polyshoes_pos_popup_state')
     if (raw) {
-      activePosPopup.value = JSON.parse(raw)
+      const parsed = JSON.parse(raw)
+      if (parsed && parsed.requiresChoice === true) {
+        activePosPopup.value = parsed
+      } else {
+        activePosPopup.value = null
+        localStorage.removeItem('polyshoes_pos_popup_state')
+      }
     } else {
       activePosPopup.value = null
     }
@@ -189,7 +195,8 @@ onMounted(() => {
     broadcastChannel.onmessage = (event) => {
       if (event.data && typeof event.data === 'object') {
         if (event.data.type === 'POS_POPUP_STATE') {
-          activePosPopup.value = event.data.popup
+          const p = event.data.popup
+          activePosPopup.value = (p && p.requiresChoice === true) ? p : null
         } else if (event.data.type === 'POS_CHECKOUT_COMPLETED') {
           justCompletedCheckout.value = true
           if (event.data.orderCode) {

@@ -163,7 +163,13 @@ const optsPhuong = computed(() => [
 
 const getOrderStatusBadge = (st) => {
   const s = String(st || '').toUpperCase()
-  if (s === 'CHO_THANH_TOAN' || s === 'CHO_XAC_NHAN' || s.includes('CHỜ')) {
+  if (s === 'CHO_THANH_TOAN' || s.includes('CHỜ THANH TOÁN')) {
+    return { label: 'Chờ thanh toán', cls: 'badge-status-warning' }
+  }
+  if (s === 'DA_THANH_TOAN' || s.includes('ĐÃ THANH TOÁN')) {
+    return { label: 'Đã thanh toán', cls: 'badge-status-info' }
+  }
+  if (s === 'CHO_XAC_NHAN' || s.includes('CHỜ')) {
     return { label: 'Chờ xác nhận', cls: 'badge-status-warning' }
   }
   if (s === 'DA_XAC_NHAN') {
@@ -819,7 +825,7 @@ onMounted(() => {
                         <div class="text-muted small">{{ dh.soDienThoaiKhachHang || dh.soDienThoai || '—' }}</div>
                       </td>
                       <td>
-                        <span class="fw-bold text-danger">{{ money(dh.tongTien ?? dh.tongTienSauGiam ?? 0) }}</span>
+                        <span class="fw-bold text-danger">{{ money(dh.tienSauGiamGia ?? dh.tongTien ?? 0) }}</span>
                       </td>
                       <td>
                         <span :class="['badge-order-status', getOrderStatusBadge(dh.trangThai).cls]">

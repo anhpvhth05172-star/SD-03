@@ -89,7 +89,7 @@ const mapServerItem = (item) => ({
   brand: item.maCtsp || "",
   color: item.mauSac || "",
   size: item.kichCo || "",
-  price: Number(item.giaHienTai != null && item.giaHienTai > 0 ? item.giaHienTai : (item.donGia || 0)),
+  price: Number(item.donGia != null && item.donGia > 0 ? item.donGia : (item.giaHienTai || 0)),
   giaHienTai: Number(item.giaHienTai || 0),
   donGia: Number(item.donGia || 0),
   img: item.hinhAnh || null,
@@ -120,8 +120,10 @@ export async function refreshGuestCartPrices() {
       cart.items.forEach((item) => {
         const itemVid = Number(item.idSanPhamChiTiet || item.variantId);
         if (itemVid === variantId) {
-          item.price = livePrice;
           item.giaHienTai = livePrice;
+          if (data?.stock != null) {
+            item.stock = Number(data.stock);
+          }
         }
       });
     })

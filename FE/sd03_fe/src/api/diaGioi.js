@@ -1,3 +1,5 @@
+import http from './http'
+
 /**
  * BẢN ĐỒ ĐỊA GIỚI HÀNH CHÍNH VIỆT NAM MỚI NHẤT (34 TỈNH/THÀNH PHỐ)
  * Theo Nghị quyết số 202/2025/QH15 của Quốc hội (Hiệu lực từ 01/7/2025)
@@ -275,44 +277,23 @@ export const layPhuongXa = async (ds, tinh) => {
 
   const fetchSub = async (subCode) => {
     if (!(typeof subCode === 'number' || !isNaN(Number(subCode)))) return null
-    const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), 3500)
     try {
-      // 1. Ưu tiên API v2 (mô hình 2 cấp trực thuộc Tỉnh -> Phường/Xã)
-      try {
-        const resV2 = await fetch(`https://provinces.open-api.vn/api/v2/p/${subCode}?depth=2`, { signal: ctrl.signal })
-        if (resV2.ok) {
-          const dataV2 = await resV2.json()
-          if (dataV2 && Array.isArray(dataV2.wards) && dataV2.wards.length > 0) {
-            return { districts: [{ wards: dataV2.wards }] }
-          }
-        }
-      } catch {
-        // Tiếp tục sang nguồn dữ liệu địa giới dự phòng bên dưới.
+      const data = await http
+        .get('/shipping/wards', { params: { provinceId: Number(subCode) }, timeout: 5000 })
+        .then((r) => r.data)
+      if (!Array.isArray(data) || data.length === 0) return null
+      const isDummy = data.every(
+        (w) => w?.name === 'Phường/Xã trung tâm' || w?.name === 'Khu vực nội thành',
+      )
+      if (isDummy) return null
+      return {
+        wards: data.map((w) => ({
+          code: w.id,
+          name: String(w.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || w.name,
+        })),
       }
-
-      // 2. Fallback sang API v1 depth=3 và legacy /api/p/ depth=3
-      for (const url of [
-        `https://provinces.open-api.vn/api/v1/p/${subCode}?depth=3`,
-        `https://provinces.open-api.vn/api/p/${subCode}?depth=3`,
-      ]) {
-        try {
-          const res = await fetch(url, { signal: ctrl.signal })
-          if (res.ok) {
-            const data = await res.json()
-            if (data && (Array.isArray(data.districts) || Array.isArray(data.wards))) {
-              return data
-            }
-          }
-        } catch {
-          // Thử endpoint tiếp theo
-        }
-      }
-      return null
     } catch {
       return null
-    } finally {
-      clearTimeout(timer)
     }
   }
 

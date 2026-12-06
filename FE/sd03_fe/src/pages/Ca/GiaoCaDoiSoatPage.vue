@@ -29,7 +29,7 @@ const loadData = async () => {
       tongKetData.value = tongKetRes.value
     }
     if (!caData.value && !tongKetData.value) {
-      notifyError('Không tìm thấy ca làm việc', 'Mã ca không tồn tại hoặc bạn không có quyền truy cập.')
+      notifyError('Không tìm thấy ca bán hàng', 'Mã ca bán hàng không tồn tại hoặc bạn không có quyền truy cập.')
     }
   } catch (err) {
     notifyError('Lỗi tải thông tin ca', err.message || 'Không thể lấy dữ liệu đối soát ca.')
@@ -145,7 +145,7 @@ onMounted(loadData)
 
     <div v-else-if="!caData && !tongKetData" class="not-found-box">
       <h3>Không tìm thấy dữ liệu ca</h3>
-      <p>Ca làm việc không tồn tại hoặc đã bị xóa.</p>
+      <p>Ca bán hàng không tồn tại hoặc đã bị xóa.</p>
       <router-link to="/ca" class="btn-back">Về danh sách ca</router-link>
     </div>
 
@@ -157,7 +157,7 @@ onMounted(loadData)
             <div class="ca-code-badge">MÃ CA: {{ caData?.maCa || tongKetData?.maCa || id }}</div>
             <span class="shift-status-pill" :class="statusClass">{{ statusText }}</span>
           </div>
-          <h1 class="page-title">BIÊN BẢN ĐỐI SOÁT & TỔNG KẾT CA LÀM VIỆC</h1>
+          <h1 class="page-title">BIÊN BẢN ĐỐI SOÁT & TỔNG KẾT CA BÁN HÀNG</h1>
           <p class="store-name">Hệ thống giày PolyShoes • Quầy thu ngân</p>
         </div>
 

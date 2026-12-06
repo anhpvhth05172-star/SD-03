@@ -12,6 +12,9 @@ public interface LichSuHoaDonRepository extends JpaRepository<LichSuHoaDon, Long
     @Query("select l from LichSuHoaDon l where l.hoaDon.id = :idHoaDon order by l.thoiGian desc, l.id desc")
     List<LichSuHoaDon> findByIdHoaDonOrderByThoiGianDescIdDesc(@Param("idHoaDon") Long idHoaDon);
 
+    @Query("select l from LichSuHoaDon l join fetch l.hoaDon where l.hoaDon.id in :ids order by l.id asc")
+    List<LichSuHoaDon> findByHoaDonIdInOrderByIdAsc(@Param("ids") List<Long> ids);
+
     long countByHoaDonIdAndTrangThai(@Param("hoaDonId") Long hoaDonId, @Param("trangThai") String trangThai);
 
     @Modifying

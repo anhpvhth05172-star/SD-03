@@ -19,6 +19,20 @@ public interface TinNhanRepository extends JpaRepository<TinNhan, Long> {
     @Query("UPDATE TinNhan t SET t.daDoc = true WHERE t.hoiThoai.id = :idHoiThoai AND t.loaiNguoiGui = :loaiGui")
     void danhDaDoc(@Param("idHoiThoai") Long idHoiThoai, @Param("loaiGui") String loaiGui);
 
+    @Modifying
+    @Query("DELETE FROM TinNhan t WHERE t.hoiThoai.id = :idHoiThoai")
+    void xoaTheoHoiThoai(@Param("idHoiThoai") Long idHoiThoai);
+
     @Query("SELECT COUNT(t) FROM TinNhan t WHERE t.hoiThoai.id = :idHoiThoai AND t.loaiNguoiGui = :loaiGui AND t.daDoc = false")
     long demChuaDoc(@Param("idHoiThoai") Long idHoiThoai, @Param("loaiGui") String loaiGui);
+
+    @Query("""
+        SELECT t FROM TinNhan t
+        WHERE t.id IN (
+            SELECT MAX(t2.id) FROM TinNhan t2
+            WHERE t2.hoiThoai.id IN :ids
+            GROUP BY t2.hoiThoai.id
+        )
+        """)
+    List<TinNhan> timTinCuoiTheoHoiThoaiIds(@Param("ids") List<Long> ids);
 }

@@ -137,7 +137,7 @@ async function retryPayment() {
                 <i class="bi bi-check-lg fs-1"></i>
               </div>
               <h4 class="fw-bold mb-1">Đặt hàng &amp; Thanh toán thành công!</h4>
-              <p class="mb-0 opacity-75 small">Đơn hàng đã được xác nhận và đang chờ xử lý</p>
+              <p class="mb-0 opacity-75 small">Đơn hàng đã chuyển sang trạng thái Đã thanh toán và đang chờ nhân viên xác nhận</p>
             </div>
 
             <div class="card-body p-4 p-md-5">

@@ -3,7 +3,15 @@ export const TRANG_THAI_ONLINE = [
   'Đã xác nhận',
   'Chờ giao hàng',
   'Đang giao hàng',
-  'Đã giao hàng',
+  'Đã hoàn thành',
+]
+
+export const TRANG_THAI_ONLINE_PREPAID = [
+  'Chờ thanh toán',
+  'Chờ xác nhận',
+  'Đã xác nhận',
+  'Chờ giao hàng',
+  'Đang giao hàng',
   'Đã hoàn thành',
 ]
 
@@ -11,7 +19,6 @@ export const TRANG_THAI_POS_GIAO_HANG = [
   'Đã xác nhận',
   'Chờ giao hàng',
   'Đang giao hàng',
-  'Đã giao hàng',
   'Đã hoàn thành',
 ]
 
@@ -102,6 +109,12 @@ export const trangThaiTiepTheoOf = (invoice) => {
   if (Array.isArray(invoice.trangThaiTiepTheo) && invoice.trangThaiTiepTheo.length > 0) {
     return invoice.trangThaiTiepTheo
   }
+  if (invoice.trangThai === 'Chờ thanh toán' || invoice.maTrangThai === 'CHO_THANH_TOAN') {
+    return ['Đã hủy']
+  }
+  if (invoice.trangThai === 'Đã thanh toán' || invoice.maTrangThai === 'DA_THANH_TOAN') {
+    return ['Đã xác nhận', 'Đã hủy']
+  }
   const meta = loaiDonMeta(invoice)
   let list = TRANG_THAI_POS
   if (meta.code === 'TAI_QUAY_GIAO_HANG') {
@@ -118,7 +131,7 @@ export const pillClass = (value) => {
   if (['Đã hoàn thành', 'Đã giao hàng', 'Đã xác nhận', 'Đã thanh toán'].includes(value))
     return 'inv-pill-green'
   if (['Đã hủy', 'Đã hoàn tiền', 'Giao hàng thất bại'].includes(value)) return 'inv-pill-red'
-  if (['Chờ xác nhận', 'Chờ giao hàng'].includes(value)) return 'inv-pill-amber'
+  if (['Chờ thanh toán', 'Chờ xác nhận', 'Chờ giao hàng'].includes(value)) return 'inv-pill-amber'
   if (['Đang giao hàng'].includes(value)) return 'inv-pill-teal'
   return 'inv-pill-gray'
 }

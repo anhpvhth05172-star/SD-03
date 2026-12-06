@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.example.datn.dto.HoaDon.HoaDonDTO;
 import com.example.datn.entity.HoaDon;
 import com.example.datn.entity.LichSuHoaDon;
+import com.example.datn.entity.PhuongThucThanhToan;
 import com.example.datn.repository.ChiTietHoaDonRepository;
 import com.example.datn.repository.DiaChiKhachHangRepository;
 import com.example.datn.repository.HoaDonRepository;
@@ -426,5 +427,93 @@ class HoaDonTrangThaiTest {
         assertThatThrownBy(() -> service.doiTrangThai(HD_ID, "Đang giao hàng", null))
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("Không được chuyển từ Chờ xác nhận sang Đang giao hàng");
+    }
+
+    @Test
+    void onlineChoThanhToan_KhongDuocXacNhanTruocKhiThanhToan() {
+        coTheLuu(online("CHO_THANH_TOAN"));
+
+        assertThatThrownBy(() -> service.doiTrangThai(HD_ID, "Đã xác nhận", null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Không được chuyển từ Chờ thanh toán sang Đã xác nhận");
+
+        assertThatThrownBy(() -> service.doiTrangThai(HD_ID, "Chờ xác nhận", null))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Không được chuyển từ Chờ thanh toán sang Chờ xác nhận");
+    }
+
+    @Test
+    void vnpayThanhCong_ChuyenSangChoXacNhan_GiuTrangThaiDaThanhToan() {
+        HoaDon h = online("CHO_THANH_TOAN");
+        PhuongThucThanhToan pt = new PhuongThucThanhToan();
+        pt.setId(4L);
+        pt.setMaPhuongThuc("VNPAY");
+        pt.setTenPhuongThuc("Thanh toán VNPAY");
+        h.setPhuongThucThanhToan(pt);
+        coTheLuu(h);
+
+        HoaDonDTO paidDto = service.xacNhanThanhToanVNPay(HD_ID);
+        assertThat(paidDto.getMaTrangThai()).isEqualTo("CHO_XAC_NHAN");
+        assertThat(paidDto.getTrangThai()).isEqualTo("Chờ xác nhận");
+        assertThat(paidDto.getTrangThaiThanhToan()).isEqualTo("Đã thanh toán");
+        assertThat(paidDto.getTrangThaiTiepTheo()).contains("Đã xác nhận", "Đã hủy");
+
+        HoaDonDTO confirmedDto = service.doiTrangThai(HD_ID, "Đã xác nhận", null);
+        assertThat(confirmedDto.getMaTrangThai()).isEqualTo("DA_XAC_NHAN");
+        assertThat(confirmedDto.getTrangThai()).isEqualTo("Đã xác nhận");
+        assertThat(confirmedDto.getTrangThaiThanhToan()).isEqualTo("Đã thanh toán");
+    }
+
+    @Test
+    void onlineDangGiaoHang_ChuyenThangSangDaHoanThanh() {
+        coTheLuu(online("DANG_GIAO_HANG"));
+
+        HoaDonDTO cur = service.doiTrangThai(HD_ID, "Đã hoàn thành", null);
+
+        assertThat(cur.getMaTrangThai()).isEqualTo("DA_HOAN_THANH");
+        assertThat(cur.getTrangThai()).isEqualTo("Đã hoàn thành");
+        assertThat(cur.getTrangThaiThanhToan()).isEqualTo("Đã thanh toán");
+    }
+
+    @Test
+    void donDaThanhToanVNPay_KhiHuyDonVanGiuDaThanhToan() {
+        HoaDon h = online("CHO_XAC_NHAN");
+        PhuongThucThanhToan pt = new PhuongThucThanhToan();
+        pt.setId(4L);
+        pt.setMaPhuongThuc("VNPAY");
+        pt.setTenPhuongThuc("Thanh toán VNPAY");
+        h.setPhuongThucThanhToan(pt);
+
+        LichSuHoaDon lsPaid = new LichSuHoaDon();
+        lsPaid.setTrangThai("CHO_XAC_NHAN");
+        lsPaid.setGhiChu("Khách hàng thanh toán qua VNPAY thành công.");
+        lsPaid.setNguoiThaoTac("VNPAY (Hệ thống)");
+
+        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(h));
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chiTietHoaDonRepository.findByHoaDonId(anyLong())).thenReturn(List.of());
+        when(lichSuHoaDonRepository.findByIdHoaDonOrderByThoiGianDescIdDesc(HD_ID)).thenReturn(List.of(lsPaid));
+
+        HoaDonDTO cancelled = service.doiTrangThai(HD_ID, "Đã hủy", "Khách yêu cầu hủy");
+
+        assertThat(cancelled.getMaTrangThai()).isEqualTo("DA_HUY");
+        assertThat(cancelled.getTrangThaiThanhToan()).isEqualTo("Đã thanh toán");
+    }
+
+    @Test
+    void donChoThanhToan_KhiHuyTruocKhiTra_LaChuaThanhToan() {
+        HoaDon h = online("DA_HUY");
+        PhuongThucThanhToan pt = new PhuongThucThanhToan();
+        pt.setId(4L);
+        pt.setMaPhuongThuc("VNPAY");
+        h.setPhuongThucThanhToan(pt);
+
+        LichSuHoaDon lsCreated = new LichSuHoaDon();
+        lsCreated.setTrangThai("CHO_THANH_TOAN");
+        LichSuHoaDon lsCancel = new LichSuHoaDon();
+        lsCancel.setTrangThai("DA_HUY");
+
+        assertThat(HoaDonService.tinhTrangThaiThanhToan(h, List.of(lsCancel, lsCreated)))
+            .isEqualTo("Chưa thanh toán");
     }
 }

@@ -51,7 +51,7 @@ const HD = {
   payName: (h) => h.tenPhuongThucThanhToan ?? h.phuongThucThanhToan?.ten ?? "",
   ship: (h) => Number(h.phiVanChuyen ?? 0),
   discount: (h) => Number(h.tienGiam ?? h.giamGia ?? h.soTienGiam ?? 0),
-  total: (h) => Number(h.tongTien ?? h.tongTienSauGiam ?? h.thanhTien ?? 0),
+  total: (h) => Number(h.tienSauGiamGia ?? h.tongTienSauGiam ?? h.tongTien ?? h.thanhTien ?? 0),
   items: (h) => h.chiTiet ?? h.danhSachChiTiet ?? h.hoaDonChiTiets ?? [],
 };
 const HDI = {
@@ -76,6 +76,7 @@ function toStandardStatusCode(st) {
   if (!st) return 'CHO_XAC_NHAN';
   const s = String(st).toUpperCase().trim();
   if (s.includes('CHO_THANH_TOAN') || s.includes('CHỜ THANH TOÁN')) return 'CHO_THANH_TOAN';
+  if (s.includes('DA_THANH_TOAN') || s.includes('ĐÃ THANH TOÁN')) return 'DA_THANH_TOAN';
   if (s.includes('CHO_XAC_NHAN') || s.includes('CHỜ XÁC NHẬN')) return 'CHO_XAC_NHAN';
   if (s.includes('DA_XAC_NHAN') || s.includes('ĐÃ XÁC NHẬN')) return 'DA_XAC_NHAN';
   if (s.includes('CHO_GIAO_HANG') || s.includes('CHỜ GIAO HÀNG')) return 'CHO_GIAO_HANG';
@@ -92,6 +93,7 @@ function toStandardStatusCode(st) {
 // Trạng thái đơn (khớp TRANG_THAI_MAP của BE) -> nhãn, màu, bước tiến độ
 const STATUS = {
   CHO_THANH_TOAN: { label: "Chờ thanh toán", tone: "warn", step: 0 },
+  DA_THANH_TOAN: { label: "Đã thanh toán", tone: "ok", step: 1 },
   CHO_XAC_NHAN: { label: "Chờ xác nhận", tone: "warn", step: 0 },
   DA_XAC_NHAN: { label: "Đã xác nhận", tone: "info", step: 1 },
   CHO_GIAO_HANG: { label: "Chờ giao hàng", tone: "info", step: 2 },
@@ -143,7 +145,7 @@ function normalize(h) {
     pay: PAY_LABEL[payId] || HD.payName(h) || "Thanh toán khi nhận hàng (COD)",
     ship: HD.ship(h),
     discount: HD.discount(h),
-    total: HD.total(h),
+    total: h.tienSauGiamGia != null ? Number(h.tienSauGiamGia) : HD.total(h),
     items: HD.items(h).map((i) => ({
       name: HDI.name(i),
       size: HDI.size(i),
@@ -415,8 +417,12 @@ const DELIVERY_STEPS = [
   { code: 'DA_XAC_NHAN', name: 'Đã xác nhận', icon: 'bi-box-seam' },
   { code: 'CHO_GIAO_HANG', name: 'Chờ giao hàng', icon: 'bi-boxes' },
   { code: 'DANG_GIAO_HANG', name: 'Đang vận chuyển', icon: 'bi-truck' },
-  { code: 'DA_GIAO_HANG', name: 'Đã giao hàng', icon: 'bi-house-check' },
   { code: 'DA_HOAN_THANH', name: 'Đã hoàn thành', icon: 'bi-patch-check-fill' },
+];
+
+const DELIVERY_PREPAID_STEPS = [
+  { code: 'CHO_THANH_TOAN', name: 'Chờ thanh toán', icon: 'bi-wallet2' },
+  ...DELIVERY_STEPS,
 ];
 
 const POS_STEPS = [
@@ -446,26 +452,33 @@ const activeStepsList = computed(() => {
   const o = currentResult.value;
   if (!o) return DELIVERY_STEPS;
   const stCode = toStandardStatusCode(o.status || o.maTrangThai);
+  const hasPrepaid =
+    stCode === 'CHO_THANH_TOAN' ||
+    stCode === 'DA_THANH_TOAN' ||
+    (Array.isArray(o.history) &&
+      o.history.some((h) => {
+        const c = toStandardStatusCode(h.maTrangThaiSau || h.trangThaiSau || h.trangThai);
+        return c === 'CHO_THANH_TOAN' || c === 'DA_THANH_TOAN';
+      }));
+  const baseDelivery = hasPrepaid ? DELIVERY_PREPAID_STEPS : DELIVERY_STEPS;
   if (stCode === 'GIAO_HANG_THAT_BAI') {
-    return [
-      DELIVERY_STEPS[0],
-      DELIVERY_STEPS[1],
-      DELIVERY_STEPS[2],
-      DELIVERY_STEPS[3],
-      FAILED_DELIVERY_STEP
-    ];
+    const failedIdx = baseDelivery.findIndex((s) => s.code === 'DANG_GIAO_HANG');
+    const prefix = failedIdx !== -1 ? baseDelivery.slice(0, failedIdx + 1) : DELIVERY_STEPS.slice(0, 4);
+    return [...prefix, FAILED_DELIVERY_STEP];
   }
   if (!isDeliveryOrder.value) {
     return POS_STEPS;
   }
-  return DELIVERY_STEPS;
+  return baseDelivery;
 });
 
 const currentStepIdx = computed(() => {
   const o = currentResult.value;
   if (!o) return 0;
-  const stCode = toStandardStatusCode(o.status || o.maTrangThai);
+  let stCode = toStandardStatusCode(o.status || o.maTrangThai);
   if (stCode === 'CHO_THANH_TOAN') return 0;
+  if (stCode === 'DA_THANH_TOAN') stCode = 'CHO_XAC_NHAN';
+  if (stCode === 'DA_GIAO_HANG') stCode = 'DANG_GIAO_HANG';
   const steps = activeStepsList.value;
   const idx = steps.findIndex(s => s.code === stCode);
   if (idx !== -1) return idx;
@@ -519,10 +532,10 @@ function getStepNote(step, idx) {
   const historyList = o.history || [];
 
   // 1. Bước 0: Tạo đơn / Đã đặt hàng
-  if (step.code === 'CHO_XAC_NHAN') {
+  if (step.code === 'CHO_XAC_NHAN' || step.code === 'CHO_THANH_TOAN') {
     const rec = historyList.slice().reverse().find((h) => {
       const code = toStandardStatusCode(h.maTrangThaiSau || h.trangThaiSau || h.trangThai);
-      return code === 'CHO_XAC_NHAN';
+      return code === step.code;
     });
     if (rec && rec.thoiGian) return formatStepTime(rec.thoiGian);
     return formatStepTime(o.rawDate || o.date);
@@ -561,6 +574,7 @@ const FILTERS = [
     match: (s) =>
       [
         "CHO_THANH_TOAN",
+        "DA_THANH_TOAN",
         "CHO_XAC_NHAN",
         "DA_XAC_NHAN",
         "CHO_GIAO_HANG",
@@ -610,7 +624,7 @@ const toggleExpand = (o) => {
 const miniStepCount = (o) => {
   const loai = String(o?.loaiDon || o?.maLoaiDon || '').toUpperCase();
   const coGiao = loai.includes('ONLINE') || loai.includes('GIAO_HANG') || (o?.address && o.address.trim() !== 'Nhận tại quầy') || Number(o?.ship) > 0;
-  return coGiao ? 6 : 3;
+  return coGiao ? 5 : 3;
 };
 
 // Thanh tiến độ mini trong thẻ đơn
@@ -624,8 +638,14 @@ const miniActive = (o, i) => {
     else if (stCode === 'DA_XAC_NHAN') cur = 2;
     else if (stCode === 'DA_HOAN_THANH') cur = 3;
   } else {
-    const list = ['CHO_XAC_NHAN', 'DA_XAC_NHAN', 'CHO_GIAO_HANG', 'DANG_GIAO_HANG', 'DA_GIAO_HANG', 'DA_HOAN_THANH'];
-    const found = list.indexOf(stCode);
+    const normalizedCode =
+      stCode === 'DA_THANH_TOAN'
+        ? 'CHO_XAC_NHAN'
+        : stCode === 'DA_GIAO_HANG'
+          ? 'DANG_GIAO_HANG'
+          : stCode;
+    const list = ['CHO_XAC_NHAN', 'DA_XAC_NHAN', 'CHO_GIAO_HANG', 'DANG_GIAO_HANG', 'DA_HOAN_THANH'];
+    const found = list.indexOf(normalizedCode);
     cur = found !== -1 ? found + 1 : 1;
   }
   return cur > i;

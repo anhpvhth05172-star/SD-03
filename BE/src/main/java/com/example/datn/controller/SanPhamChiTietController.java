@@ -28,20 +28,25 @@ public class SanPhamChiTietController {
             @RequestParam(required = false) Long idSanPham,
             @RequestParam(required = false) Long idMauSac,
             @RequestParam(required = false) Long idKichCo,
-            @RequestParam(required = false) Boolean trangThai
+            @RequestParam(required = false) Boolean trangThai,
+            @RequestParam(required = false) String excludePosClientId
     ) {
-        Page<SanPhamChiTietResponse> result = sanPhamChiTietService.getAll(page, size, search, idSanPham, idMauSac, idKichCo, trangThai);
+        Page<SanPhamChiTietResponse> result = sanPhamChiTietService.getAll(page, size, search, idSanPham, idMauSac, idKichCo, trangThai, excludePosClientId);
         return ResponseEntity.ok(com.example.datn.dto.Common.PageResponse.from(result));
     }
 
     @GetMapping("/by-san-pham/{idSanPham}")
-    public ResponseEntity<List<SanPhamChiTietResponse>> getBySanPhamId(@PathVariable Long idSanPham) {
-        return ResponseEntity.ok(sanPhamChiTietService.getBySanPhamId(idSanPham));
+    public ResponseEntity<List<SanPhamChiTietResponse>> getBySanPhamId(
+            @PathVariable Long idSanPham,
+            @RequestParam(required = false) String excludePosClientId) {
+        return ResponseEntity.ok(sanPhamChiTietService.getBySanPhamId(idSanPham, excludePosClientId));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<SanPhamChiTietResponse> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(sanPhamChiTietService.getById(id));
+    public ResponseEntity<SanPhamChiTietResponse> getById(
+            @PathVariable Long id,
+            @RequestParam(required = false) String excludePosClientId) {
+        return ResponseEntity.ok(sanPhamChiTietService.getById(id, excludePosClientId));
     }
 
     @PostMapping("/batch")

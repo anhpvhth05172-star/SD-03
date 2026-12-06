@@ -5,10 +5,12 @@ import com.example.datn.dto.HoaDon.HoaDonDTO;
 import com.example.datn.dto.HoaDon.HoaDonRequest;
 import com.example.datn.dto.HoaDon.LichSuHoaDonDTO;
 import com.example.datn.dto.Common.PageResponse;
+import com.example.datn.dto.HoaDon.PosHoldSyncRequest;
 import com.example.datn.dto.HoaDon.TrangThaiHoaDonRequest;
 import com.example.datn.service.HoaDonService;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -140,6 +142,11 @@ public class HoaDonController {
     @PostMapping("/pos-cho/{id}/thanh-toan")
     public HoaDonDTO thanhToanPosCho(@PathVariable Long id, @RequestBody HoaDonRequest req) {
         return hoaDonService.thanhToanPosCho(id, req);
+    }
+
+    @PutMapping("/pos-hold/sync")
+    public Map<String, Object> syncPosHold(@RequestBody PosHoldSyncRequest req) {
+        return hoaDonService.syncPosStockHold(req);
     }
 
     @PostMapping("/{id}/gui-email")

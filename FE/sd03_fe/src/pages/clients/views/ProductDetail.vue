@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, watch } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { getSanPhamById, getBienTheBySanPham } from "@/api/product";
 import { money, addToCart } from "../store";
@@ -61,7 +61,81 @@ async function fetchData() {
   }
 }
 
-onMounted(fetchData);
+let lastVariantsRefreshAt = 0;
+let refreshVariantsInFlight = null;
+
+async function refreshVariantsStock(force = false) {
+  const id = route.params.id;
+  if (!id) return;
+  const now = Date.now();
+  if (!force && refreshVariantsInFlight) return refreshVariantsInFlight;
+  if (!force && now - lastVariantsRefreshAt < 1200) return;
+
+  refreshVariantsInFlight = (async () => {
+    try {
+      const varRes = await getBienTheBySanPham(id);
+      const list = varRes?.content ?? varRes ?? [];
+      variants.value = list;
+      lastVariantsRefreshAt = Date.now();
+
+      if (selectedColor.value && selectedSize.value) {
+        const matched = list.find(
+          (v) =>
+            v.idMauSac === selectedColor.value &&
+            v.size === selectedSize.value,
+        );
+        if (matched && Number(matched.stock || 0) > 0) {
+          selectedVariant.value = matched;
+          const liveStock = Number(matched.stock || 0);
+          if (qty.value > liveStock) {
+            qty.value = Math.max(1, liveStock);
+            addError.value =
+              liveStock <= 100
+                ? `Chỉ còn ${liveStock} sản phẩm trong kho.`
+                : "Mỗi lần chỉ được thêm tối đa 100 sản phẩm.";
+          }
+        } else {
+          selectedVariant.value = null;
+          if (matched && Number(matched.stock || 0) <= 0) {
+            addError.value = "Sản phẩm này đã hết hàng.";
+          }
+        }
+      }
+    } catch {
+      // Giữ danh sách tồn kho hiện tại nếu mất kết nối tạm thời
+    } finally {
+      refreshVariantsInFlight = null;
+    }
+  })();
+
+  return refreshVariantsInFlight;
+}
+
+const handleWindowFocusOrVisible = () => {
+  if (document.visibilityState === "visible") {
+    refreshVariantsStock(false);
+  }
+};
+
+const handleStorageSync = (e) => {
+  if (!e || e.key === "polyshoes_pos_pending_orders_v1") {
+    refreshVariantsStock(true);
+  }
+};
+
+onMounted(() => {
+  fetchData();
+  window.addEventListener("focus", handleWindowFocusOrVisible);
+  document.addEventListener("visibilitychange", handleWindowFocusOrVisible);
+  window.addEventListener("storage", handleStorageSync);
+});
+
+onUnmounted(() => {
+  window.removeEventListener("focus", handleWindowFocusOrVisible);
+  document.removeEventListener("visibilitychange", handleWindowFocusOrVisible);
+  window.removeEventListener("storage", handleStorageSync);
+});
+
 watch(() => route.params.id, fetchData);
 
 // ===== Computed =====
@@ -268,6 +342,7 @@ function selectColor(c) {
     syncSelectedVariant();
     return;
   }
+  if (isColorGray(c.idMauSac)) return;
   selectedColor.value = c.idMauSac;
   // Nếu size đang chọn chuyển sang xám ở màu mới thì bỏ chọn size
   if (selectedSize.value && isSizeGray(selectedSize.value)) {
@@ -287,6 +362,7 @@ function selectSize(size) {
     syncSelectedVariant();
     return;
   }
+  if (isSizeGray(size)) return;
   selectedSize.value = size;
   // Nếu màu đang chọn chuyển sang xám ở kích cỡ mới thì bỏ chọn màu
   if (selectedColor.value && isColorGray(selectedColor.value)) {
@@ -370,8 +446,20 @@ async function add(goCart = false) {
     addError.value = "Vui lòng chọn màu sắc trước.";
     return;
   }
-  if (!selectedVariant.value) {
+  if (!selectedSize.value) {
     addError.value = "Vui lòng chọn size trước khi thêm vào giỏ.";
+    return;
+  }
+  const requestedQty = Number(qty.value || 1);
+  await refreshVariantsStock(true);
+  if (!selectedVariant.value) {
+    const matchedOut = variants.value.find(
+      (v) => v.idMauSac === selectedColor.value && v.size === selectedSize.value,
+    );
+    addError.value =
+      matchedOut && Number(matchedOut.stock || 0) <= 0
+        ? "Sản phẩm này đã hết hàng."
+        : "Vui lòng chọn size trước khi thêm vào giỏ.";
     return;
   }
   const stock = Number(selectedVariant.value.stock || 0);
@@ -379,7 +467,7 @@ async function add(goCart = false) {
     addError.value = "Sản phẩm này đã hết hàng.";
     return;
   }
-  const rawQty = String(qty.value ?? "").trim();
+  const rawQty = String(requestedQty ?? "").trim();
   const parsedQty = /^\d+$/.test(rawQty) ? parseInt(rawQty, 10) : NaN;
   if (!Number.isFinite(parsedQty) || parsedQty < 1) {
     qty.value = 1;
@@ -447,13 +535,25 @@ async function add(goCart = false) {
   }
 }
 
-function buyNow() {
+async function buyNow() {
   if (colors.value.length > 0 && !selectedColor.value) {
     addError.value = "Vui lòng chọn màu sắc trước.";
     return;
   }
-  if (!selectedVariant.value) {
+  if (!selectedSize.value) {
     addError.value = "Vui lòng chọn size trước khi mua ngay.";
+    return;
+  }
+  const requestedQty = Number(qty.value || 1);
+  await refreshVariantsStock(true);
+  if (!selectedVariant.value) {
+    const matchedOut = variants.value.find(
+      (v) => v.idMauSac === selectedColor.value && v.size === selectedSize.value,
+    );
+    addError.value =
+      matchedOut && Number(matchedOut.stock || 0) <= 0
+        ? "Sản phẩm này đã hết hàng."
+        : "Vui lòng chọn size trước khi mua ngay.";
     return;
   }
   const stock = Number(selectedVariant.value.stock || 0);
@@ -461,7 +561,7 @@ function buyNow() {
     addError.value = "Sản phẩm này đã hết hàng.";
     return;
   }
-  const rawQty = String(qty.value ?? "").trim();
+  const rawQty = String(requestedQty ?? "").trim();
   const parsedQty = /^\d+$/.test(rawQty) ? parseInt(rawQty, 10) : NaN;
   if (!Number.isFinite(parsedQty) || parsedQty < 1) {
     addError.value = "Số lượng mua phải lớn hơn 0.";
@@ -677,6 +777,7 @@ function buyNow() {
                     : 'size-btn-normal',
                   { 'size-btn-disabled': isColorGray(c.idMauSac) },
                 ]"
+                :disabled="selectedColor !== c.idMauSac && isColorGray(c.idMauSac)"
                 @click="selectColor(c)"
               >
                 <span
@@ -708,6 +809,7 @@ function buyNow() {
                   selectedSize === size ? 'size-btn-active' : 'size-btn-normal',
                   { 'size-btn-disabled': isSizeGray(size) },
                 ]"
+                :disabled="selectedSize !== size && isSizeGray(size)"
                 :title="
                   selectedColor
                     ? variantForSize(size) && variantForSize(size).stock > 0
@@ -1193,12 +1295,22 @@ function buyNow() {
   box-shadow: 0 4px 10px rgba(30, 41, 59, 0.25);
 }
 
-.size-btn-disabled {
+.size-btn-disabled,
+.size-box-btn:disabled {
   background: #f8fafc !important;
   color: #cbd5e1 !important;
   border: 1.5px dashed #e2e8f0 !important;
   text-decoration: line-through;
-  cursor: pointer;
+  cursor: not-allowed !important;
+  opacity: 0.55;
+  box-shadow: none !important;
+}
+
+.size-btn-disabled:hover,
+.size-box-btn:disabled:hover {
+  background: #f8fafc !important;
+  border-color: #e2e8f0 !important;
+  color: #cbd5e1 !important;
 }
 
 /* Số lượng */

@@ -174,8 +174,8 @@ public class VNPayService {
 
         boolean outOfStock = hoaDon.getGhiChu() != null && hoaDon.getGhiChu().contains("CẢNH BÁO TỒN KHO");
         String msg = outOfStock
-            ? "Thanh toán thành công, nhưng một số sản phẩm tạm hết hàng. Đơn hàng #" + hoaDon.getMaHoaDon() + " đã chuyển sang Chờ xác nhận để nhân viên liên hệ."
-            : "Xác nhận thanh toán thành công! Đơn hàng #" + hoaDon.getMaHoaDon() + " đang ở trạng thái Chờ xác nhận.";
+            ? "Thanh toán thành công, nhưng một số sản phẩm tạm hết hàng. Đơn hàng #" + hoaDon.getMaHoaDon() + " đang chờ nhân viên liên hệ xử lý."
+            : "Xác nhận thanh toán thành công! Đơn hàng #" + hoaDon.getMaHoaDon() + " đã thanh toán và đang chờ nhân viên xác nhận.";
 
         return VNPayCallbackResponse.builder()
             .success(true)
@@ -266,7 +266,7 @@ public class VNPayService {
                 hoaDon.setNgayCapNhat(LocalDateTime.now());
                 hoaDonRepository.save(hoaDon);
 
-                log.info("VNPay thành công → đơn {} chuyển sang CHO_XAC_NHAN (GD: {})", maHoaDon, vnpTransactionNo);
+                log.info("VNPay thành công → đơn {} đã thanh toán và chuyển sang CHO_XAC_NHAN (GD: {})", maHoaDon, vnpTransactionNo);
             } else {
                 log.info("VNPay callback đã xử lý trước đó cho đơn {}", maHoaDon);
             }

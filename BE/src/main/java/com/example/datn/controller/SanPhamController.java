@@ -35,6 +35,13 @@ public class SanPhamController {
         return ResponseEntity.ok(result);
     }
 
+    @GetMapping("/ban-chay")
+    public ResponseEntity<java.util.List<SanPhamResponse>> getBanChay(
+            @RequestParam(defaultValue = "8") int limit
+    ) {
+        return ResponseEntity.ok(sanPhamService.getBanChay(limit));
+    }
+
     @GetMapping("/lua-chon")
     public ResponseEntity<java.util.List<com.example.datn.dto.SanPham.SanPhamLuaChonDTO>> getDanhSachLuaChon() {
         return ResponseEntity.ok(sanPhamService.getDanhSachLuaChon());

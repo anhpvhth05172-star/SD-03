@@ -38,6 +38,12 @@ export const getSanPhamClient = (params = {}) =>
     .then((r) => r.data)
 
 /**
+ * Lấy danh sách sản phẩm bán chạy nhất
+ */
+export const getSanPhamBanChay = (limit = 8) =>
+  http.get('/v1/san-pham/ban-chay', { params: { limit } }).then((r) => r.data)
+
+/**
  * Lấy chi tiết 1 sản phẩm theo id
  */
 export const getSanPhamById = (id) =>

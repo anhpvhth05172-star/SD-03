@@ -24,7 +24,9 @@ import com.example.datn.repository.*;
 import com.example.datn.service.SanPhamService;
 import com.example.datn.service.impls.GiaService;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -58,6 +60,9 @@ public class SanPhamServiceImpl implements SanPhamService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.datn.service.PosStockHoldService posStockHoldService;
 
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
     public void ensureHinhAnhColumnCapacity() {
@@ -151,13 +156,83 @@ public class SanPhamServiceImpl implements SanPhamService {
         Map<Long, GiaKhuyenMai> allGiaMap = giaService.tinhGia(allVariants);
 
         Map<Long, List<com.example.datn.entity.HinhAnhSanPham>> imagesBySpId = hinhAnhCacheService.getImagesBySanPhamIdIn(spIds);
+        Map<Long, Integer> heldMap = posStockHoldService != null
+                ? posStockHoldService.getAllHeldQtyMap(null)
+                : Collections.emptyMap();
 
         return sanPhamPage.map(sp -> mapToResponseBatch(
                 sp,
                 variantsBySpId.getOrDefault(sp.getId(), Collections.emptyList()),
                 allGiaMap,
-                imagesBySpId.getOrDefault(sp.getId(), Collections.emptyList())
+                imagesBySpId.getOrDefault(sp.getId(), Collections.emptyList()),
+                heldMap
         ));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<SanPhamResponse> getBanChay(int limit) {
+        int safeLimit = Math.min(Math.max(limit, 1), 20);
+        Map<Long, Long> soldMap = new LinkedHashMap<>();
+        List<Object[]> topRows = chiTietHoaDonRepository.findTopSellingSanPhamIds(PageRequest.of(0, safeLimit));
+        for (Object[] row : topRows) {
+            if (row[0] != null) {
+                Long spId = ((Number) row[0]).longValue();
+                Long soldQty = row[1] != null ? ((Number) row[1]).longValue() : 0L;
+                soldMap.put(spId, soldQty);
+            }
+        }
+        if (soldMap.size() < safeLimit) {
+            List<SanPham> newest = sanPhamRepository
+                    .filterSanPhams(null, null, null, null, null, null, null, true,
+                            PageRequest.of(0, safeLimit, Sort.by(Sort.Direction.DESC, "id")))
+                    .getContent();
+            for (SanPham sp : newest) {
+                if (sp.getId() != null && !soldMap.containsKey(sp.getId())) {
+                    soldMap.put(sp.getId(), 0L);
+                    if (soldMap.size() >= safeLimit) {
+                        break;
+                    }
+                }
+            }
+        }
+        if (soldMap.isEmpty()) {
+            return List.of();
+        }
+        List<Long> orderedIds = new ArrayList<>(soldMap.keySet());
+        Map<Long, SanPham> spMap = sanPhamRepository.findAllById(orderedIds).stream()
+                .filter(sp -> sp.getId() != null && Boolean.TRUE.equals(sp.getTrangThai()))
+                .collect(Collectors.toMap(SanPham::getId, sp -> sp, (a, b) -> a));
+
+        List<Long> validIds = orderedIds.stream().filter(spMap::containsKey).toList();
+        if (validIds.isEmpty()) {
+            return List.of();
+        }
+
+        List<com.example.datn.entity.SanPhamChiTiet> allVariants = sanPhamChiTietRepository.findBySanPhamIdIn(validIds);
+        Map<Long, List<com.example.datn.entity.SanPhamChiTiet>> variantsBySpId = allVariants.stream()
+                .filter(v -> v.getSanPham() != null && v.getSanPham().getId() != null)
+                .collect(Collectors.groupingBy(v -> v.getSanPham().getId()));
+        Map<Long, GiaKhuyenMai> allGiaMap = giaService.tinhGia(allVariants);
+        Map<Long, List<com.example.datn.entity.HinhAnhSanPham>> imagesBySpId = hinhAnhCacheService.getImagesBySanPhamIdIn(validIds);
+        Map<Long, Integer> heldMap = posStockHoldService != null
+                ? posStockHoldService.getAllHeldQtyMap(null)
+                : Collections.emptyMap();
+
+        List<SanPhamResponse> responses = new ArrayList<>(validIds.size());
+        for (Long id : validIds) {
+            SanPham sp = spMap.get(id);
+            SanPhamResponse dto = mapToResponseBatch(
+                    sp,
+                    variantsBySpId.getOrDefault(id, Collections.emptyList()),
+                    allGiaMap,
+                    imagesBySpId.getOrDefault(id, Collections.emptyList()),
+                    heldMap
+            );
+            dto.setTongDaBan(soldMap.getOrDefault(id, 0L));
+            responses.add(dto);
+        }
+        return responses;
     }
 
     @Override
@@ -334,9 +409,25 @@ public class SanPhamServiceImpl implements SanPhamService {
             List<com.example.datn.entity.SanPhamChiTiet> variants,
             Map<Long, GiaKhuyenMai> giaMap,
             List<com.example.datn.entity.HinhAnhSanPham> images) {
+        Map<Long, Integer> heldMap = posStockHoldService != null
+                ? posStockHoldService.getAllHeldQtyMap(null)
+                : Collections.emptyMap();
+        return mapToResponseBatch(sp, variants, giaMap, images, heldMap);
+    }
+
+    private SanPhamResponse mapToResponseBatch(
+            SanPham sp,
+            List<com.example.datn.entity.SanPhamChiTiet> variants,
+            Map<Long, GiaKhuyenMai> giaMap,
+            List<com.example.datn.entity.HinhAnhSanPham> images,
+            Map<Long, Integer> heldMap) {
 
         int totalQty = variants.stream()
-                .mapToInt(v -> v.getSoLuong() != null ? v.getSoLuong() : 0)
+                .mapToInt(v -> {
+                    int raw = v.getSoLuong() != null ? v.getSoLuong() : 0;
+                    int held = v.getId() != null && heldMap != null ? heldMap.getOrDefault(v.getId(), 0) : 0;
+                    return Math.max(0, raw - Math.max(0, held));
+                })
                 .sum();
         java.math.BigDecimal minPrice = variants.stream()
                 .map(com.example.datn.entity.SanPhamChiTiet::getGiaBan)

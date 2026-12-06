@@ -1,11 +1,19 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from "vue";
-import { getSanPhamClient } from "@/api/product";
+import { getSanPhamClient, getSanPhamBanChay } from "@/api/product";
+import { money } from "../store";
 import ProductCard from "./ProductCard.vue";
 
 const featured = ref([]);
+const bestSellers = ref([]);
 const currentSlide = ref(0);
 let bannerTimer = null;
+
+const prodImage = (p) => p?.hinhAnhDaiDien || p?.img || "";
+const prodFinalPrice = (p) =>
+  Number(p?.giaSauGiamMin ?? p?.giaSauGiam ?? p?.giaBanMin ?? p?.giaBan ?? 0);
+const prodOriginPrice = (p) =>
+  Number(p?.giaBanMin ?? p?.giaBanMax ?? p?.giaGoc ?? p?.giaBan ?? 0);
 
 // Banner slider với nội dung chính xác theo ảnh mẫu
 const banners = [
@@ -60,9 +68,13 @@ const resetTimer = () => {
 onMounted(async () => {
   resetTimer();
   try {
-    const res = await getSanPhamClient({ page: 0, size: 8 });
+    const [res, topRes] = await Promise.all([
+      getSanPhamClient({ page: 0, size: 8 }),
+      getSanPhamBanChay(4).catch(() => []),
+    ]);
     const list = res?.content ?? res ?? [];
     featured.value = list.slice(0, 8);
+    bestSellers.value = Array.isArray(topRes) && topRes.length ? topRes.slice(0, 4) : list.slice(0, 2);
   } catch {
     // fallback
   }
@@ -174,46 +186,84 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- 3. PROMO 2 BANNER (Streetwear 2026 & Giày chạy bộ - Đúng mẫu ảnh) -->
-    <section class="row g-4 mb-5">
-      <!-- Banner trái: Streetwear 2026 nền trắng -->
-      <div class="col-md-6">
-        <div class="promo-card-custom promo-card-streetwear p-4 rounded-4 position-relative overflow-hidden d-flex align-items-center">
-          <div class="promo-text-col z-2">
-            <span class="badge bg-danger rounded-pill px-2 py-1 small fw-bold mb-2">HOT TREND</span>
-            <h4 class="fw-black text-dark mb-1">Sneaker Streetwear 2026</h4>
-            <p class="text-muted-ps small mb-3">Thời trang hiện đại, phong cách trẻ trung năng động.</p>
-            <RouterLink to="/cua-hang" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">
-              Mua Ngay <i class="bi bi-arrow-right"></i>
-            </RouterLink>
+    <!-- 3. GỢI Ý SẢN PHẨM BÁN CHẠY NHẤT -->
+    <section v-if="bestSellers.length" class="mb-5">
+      <div class="d-flex justify-content-between align-items-end mb-3">
+        <div>
+          <div class="section-tag small fw-bold text-danger d-flex align-items-center gap-1">
+            <span class="slash-mark">/</span> GỢI Ý <span class="text-danger">DÀNH CHO BẠN</span>
           </div>
-          <div class="promo-img-col">
-            <img 
-              src="https://images.unsplash.com/photo-1595950653106-6c9ebd614d3a?auto=format&fit=crop&w=500&q=80" 
-              alt="Streetwear Sneaker" 
-              class="promo-shoe-img"
-            />
-          </div>
+          <h3 class="fw-black text-dark mb-0 mt-1">Gợi ý sản phẩm bán chạy nhất</h3>
         </div>
+        <RouterLink to="/goi-y" class="text-danger fw-semibold small text-decoration-none">
+          Xem tất cả gợi ý <i class="bi bi-arrow-right"></i>
+        </RouterLink>
       </div>
 
-      <!-- Banner phải: Giày Chạy Bộ & Thể Thao nền tối đỏ -->
-      <div class="col-md-6">
-        <div class="promo-card-custom promo-card-running p-4 rounded-4 position-relative overflow-hidden d-flex align-items-center">
-          <div class="promo-text-col z-2">
-            <span class="badge bg-danger rounded-pill px-2 py-1 small fw-bold mb-2">GIẢM ĐẾN 30%</span>
-            <h4 class="fw-black text-white mb-1">Giày Chạy Bộ & Thể Thao</h4>
-            <p class="text-white-50 small mb-3">Công nghệ tiên tiến, bứt phá từng bước chân.</p>
-            <RouterLink to="/cua-hang" class="btn btn-light btn-sm rounded-pill px-3 fw-bold text-dark">
-              Xem Ngay <i class="bi bi-arrow-right"></i>
-            </RouterLink>
-          </div>
-          <div class="promo-img-col">
-            <img 
-              src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=500&q=80" 
-              alt="Running Sneaker" 
-              class="promo-shoe-img"
-            />
+      <div class="row g-4">
+        <div v-for="(sp, idx) in bestSellers.slice(0, 2)" :key="sp.id" class="col-md-6">
+          <div
+            class="promo-card-custom p-4 rounded-4 position-relative overflow-hidden d-flex align-items-center"
+            :class="idx === 0 ? 'promo-card-streetwear' : 'promo-card-running'"
+          >
+            <div class="promo-text-col z-2" style="max-width: 60%;">
+              <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span class="badge bg-danger rounded-pill px-2 py-1 small fw-bold">
+                  BÁN CHẠY #{{ idx + 1 }}
+                </span>
+                <span
+                  v-if="sp.discount && sp.discount !== '-'"
+                  class="badge rounded-pill px-2 py-1 small fw-bold"
+                  :class="idx === 0 ? 'bg-dark text-white' : 'bg-light text-danger'"
+                >
+                  {{ sp.discount }}
+                </span>
+              </div>
+              <div
+                class="small fw-semibold mb-1"
+                :class="idx === 0 ? 'text-muted' : 'text-white-50'"
+              >
+                {{ sp.tenThuongHieu || 'PolyShoes' }}
+                <template v-if="Number(sp.tongDaBan) > 0"> · Đã bán {{ sp.tongDaBan }}</template>
+              </div>
+              <h4
+                class="fw-black mb-2 text-truncate"
+                :class="idx === 0 ? 'text-dark' : 'text-white'"
+                :title="sp.tenSanPham"
+              >
+                {{ sp.tenSanPham }}
+              </h4>
+              <div class="d-flex align-items-baseline gap-2 mb-3 flex-wrap">
+                <span
+                  class="fs-5 fw-black"
+                  :class="idx === 0 ? 'text-danger' : 'text-warning'"
+                >
+                  {{ money(prodFinalPrice(sp)) }}
+                </span>
+                <span
+                  v-if="prodOriginPrice(sp) > prodFinalPrice(sp)"
+                  class="small text-decoration-line-through"
+                  :class="idx === 0 ? 'text-muted' : 'text-white-50'"
+                >
+                  {{ money(prodOriginPrice(sp)) }}
+                </span>
+              </div>
+              <RouterLink
+                :to="`/cua-hang/${sp.id}`"
+                class="btn btn-sm rounded-pill px-3 fw-bold"
+                :class="idx === 0 ? 'btn-danger' : 'btn-light text-dark'"
+              >
+                Mua Ngay <i class="bi bi-arrow-right"></i>
+              </RouterLink>
+            </div>
+            <div class="promo-img-col">
+              <img
+                v-if="prodImage(sp)"
+                :src="prodImage(sp)"
+                :alt="sp.tenSanPham"
+                class="promo-shoe-img"
+              />
+            </div>
           </div>
         </div>
       </div>

@@ -27,6 +27,20 @@ export const getDistricts = (provinceId) =>
 
 export const getWards = async (provinceId, provinceName = '') => {
   const numId = Number(provinceId)
+  if (!isNaN(numId) && numId > 0) {
+    try {
+      const data = await http.get('/shipping/wards', { params: { provinceId: numId } }).then((r) => r.data)
+      if (Array.isArray(data) && data.length > 0 && !isDummyWardList(data)) {
+        return data.map((w) => ({
+          id: w.id,
+          name: String(w.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || w.name,
+        }))
+      }
+    } catch {
+      // Fallback sang dữ liệu phường/xã qua diaGioi.js bên dưới
+    }
+  }
+
   const matched =
     (provinceName ? timTinh(DS_34_TINH_THANH, provinceName) : null) ||
     DS_34_TINH_THANH.find(
@@ -51,18 +65,6 @@ export const getWards = async (provinceId, provinceName = '') => {
         name: String(w.ten || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || w.ten,
       }))
     }
-  }
-
-  try {
-    const data = await http.get('/shipping/wards', { params: { provinceId } }).then((r) => r.data)
-    if (Array.isArray(data) && data.length > 0 && !isDummyWardList(data)) {
-      return data.map((w) => ({
-        id: w.id,
-        name: String(w.name || '').replace(/\s*\([^)]*\)\s*$/, '').trim() || w.name,
-      }))
-    }
-  } catch {
-    // Bỏ qua nếu backend lỗi
   }
 
   return []

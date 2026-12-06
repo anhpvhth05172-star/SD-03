@@ -76,6 +76,18 @@ public class HoiThoai {
     @Column(name = "ngay_cap_nhat")
     private LocalDateTime ngayCapNhat;
 
+    @Column(name = "so_sao")
+    private Integer soSao;
+
+    @Column(name = "nhan_xet_danh_gia", length = 500, columnDefinition = "NVARCHAR(500)")
+    private String nhanXetDanhGia;
+
+    @Column(name = "ngay_danh_gia")
+    private LocalDateTime ngayDanhGia;
+
+    @Column(name = "da_xu_ly_danh_gia", nullable = false)
+    private boolean daXuLyDanhGia;
+
     @OneToMany(mappedBy = "hoiThoai")
     @OrderBy("id ASC")
     private List<TinNhan> tinNhanList = new ArrayList<>();

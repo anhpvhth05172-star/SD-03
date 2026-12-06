@@ -95,10 +95,10 @@ const giamGia = computed(() => {
   if (!pgg) return 0
   let giam =
     pgg.loaiGiamGia === 'PERCENT'
-      ? Math.floor((tongTien.value * Number(pgg.giaTriGiam)) / 100)
+      ? Math.floor((tienHang.value * Number(pgg.giaTriGiam)) / 100)
       : Number(pgg.giaTriGiam) || 0
   if (Number(pgg.giamToiDa) > 0) giam = Math.min(giam, Number(pgg.giamToiDa))
-  return Math.max(0, Math.min(giam, tongTien.value))
+  return Math.max(0, Math.min(giam, tienHang.value))
 })
 
 const canhbaoPgg = computed(() => {
@@ -113,8 +113,8 @@ const canhbaoPgg = computed(() => {
   ) {
     return 'Phiếu giảm giá đã hết lượt sử dụng'
   }
-  if (Number(pgg.hoaDonToiThieu) > 0 && tongTien.value < Number(pgg.hoaDonToiThieu)) {
-    return `Hóa đơn cần từ ${formatVnd(pgg.hoaDonToiThieu)} mới dùng phiếu này`
+  if (Number(pgg.hoaDonToiThieu) > 0 && tienHang.value < Number(pgg.hoaDonToiThieu)) {
+    return `Tiền hàng cần từ ${formatVnd(pgg.hoaDonToiThieu)} mới dùng phiếu này`
   }
   const now = Date.now()
   if (pgg.ngayBatDau && now < new Date(pgg.ngayBatDau).getTime()) return 'Phiếu chưa đến ngày sử dụng'
@@ -122,7 +122,9 @@ const canhbaoPgg = computed(() => {
   return ''
 })
 
-const tienSauGiam = computed(() => Math.max(0, tongTien.value - giamGia.value))
+const tienSauGiam = computed(
+  () => Math.max(0, tienHang.value - giamGia.value) + (Number(form.value.phiVanChuyen) || 0),
+)
 
 const lineThanhTien = (line) => (Number(line.soLuong) || 0) * (Number(line.donGia) || 0)
 
@@ -161,7 +163,7 @@ const removeLine = (index) => {
 const onProductChange = (line) => {
   const spct = spctById.value[line.idSanPhamChiTiet]
   if (spct) {
-    line.donGia = Number(spct.giaBan)
+    line.donGia = Number(spct.giaSauGiam ?? spct.giaBan)
   }
 }
 
@@ -265,18 +267,13 @@ const validate = () => {
       e.chiTiet = 'Vui lòng thêm ít nhất một sản phẩm'
     } else {
       const daChon = new Set()
+      const tongTheoSpct = {}
       form.value.chiTiet.forEach((line, i) => {
         if (e['dong' + i]) return
         if (!line.idSanPhamChiTiet) {
           e['dong' + i] = 'Vui lòng chọn sản phẩm'
           return
         }
-        if (daChon.has(line.idSanPhamChiTiet)) {
-          const sp = spctById.value[line.idSanPhamChiTiet]
-          e['dong' + i] = `Sản phẩm "${sp ? sp.ma : line.idSanPhamChiTiet}" đã tồn tại ở dòng trước`
-          return
-        }
-        daChon.add(line.idSanPhamChiTiet)
 
         const soLuongTrong =
           line.soLuong === '' || line.soLuong === null || line.soLuong === undefined
@@ -294,16 +291,25 @@ const validate = () => {
           return
         }
 
+        const keyDong = `${line.idSanPhamChiTiet}_${donGia}`
+        if (daChon.has(keyDong)) {
+          const sp = spctById.value[line.idSanPhamChiTiet]
+          e['dong' + i] = `Sản phẩm "${sp ? sp.ma : line.idSanPhamChiTiet}" cùng đơn giá đã tồn tại ở dòng trước`
+          return
+        }
+        daChon.add(keyDong)
+
         const spct = spctById.value[line.idSanPhamChiTiet]
         if (spct && (spct.trangThai === false || spct.trangThaiSanPham === false)) {
           e['dong' + i] = `Sản phẩm "${spct.ma}" đã ngừng bán`
           return
         }
+        tongTheoSpct[line.idSanPhamChiTiet] = (tongTheoSpct[line.idSanPhamChiTiet] || 0) + soLuong
         if (
           spct &&
           spct.soLuong !== null &&
           spct.soLuong !== undefined &&
-          soLuong > Number(spct.soLuong)
+          tongTheoSpct[line.idSanPhamChiTiet] > Number(spct.soLuong)
         ) {
           e['dong' + i] = `Sản phẩm "${spct.ma}" chỉ còn ${spct.soLuong} trong kho`
         }
@@ -349,9 +355,17 @@ const submit = async () => {
   }
 }
 
-const optionLabel = (s) =>
-  `${s.ma} - ${s.tenSanPham} (${s.tenKichCo} / ${s.tenMau}) - ${formatVnd(s.giaBan)} - Còn: ${s.soLuong}` +
-  (s.trangThai === false || s.trangThaiSanPham === false ? ' - ngừng bán' : '')
+const optionLabel = (s) => {
+  const giaHienThi = Number(s.giaSauGiam ?? s.giaBan ?? 0)
+  const giamTag =
+    s.giaSauGiam != null && Number(s.giaSauGiam) < Number(s.giaBan)
+      ? `${formatVnd(giaHienThi)} (gốc ${formatVnd(s.giaBan)})`
+      : formatVnd(giaHienThi)
+  return (
+    `${s.ma} - ${s.tenSanPham} (${s.tenKichCo} / ${s.tenMau}) - ${giamTag} - Còn: ${s.soLuong}` +
+    (s.trangThai === false || s.trangThaiSanPham === false ? ' - ngừng bán' : '')
+  )
+}
 
 const getStockOf = (idSpct) => {
   const s = spctById.value[idSpct]

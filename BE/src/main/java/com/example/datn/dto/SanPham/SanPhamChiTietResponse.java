@@ -26,6 +26,7 @@ public class SanPhamChiTietResponse {
     private Long idKichCo;
     private String size;
     private Integer stock;
+    private Integer dbStock;
     private BigDecimal price;       // giá gốc (giaBan)
     private BigDecimal giaSauGiam;  // giá thực hiển thị (đã áp dụng đợt giảm giá nếu có)
     private BigDecimal phanTramGiam; // % giảm từ đợt giảm giá (null = không có đợt)

@@ -145,7 +145,7 @@ const loadCaHienTai = async () => {
   try {
     caHienTai.value = await getDangMo()
   } catch (err) {
-    notifyError('Lỗi tải ca làm việc', err.message)
+    notifyError('Lỗi tải ca bán hàng', err.message)
   }
 }
 
@@ -175,7 +175,7 @@ const batDauCa = async () => {
       ? 'Bạn chưa được phân công ca đang diễn ra hôm nay. Nhờ Admin xếp lịch trước khi vào ca.'
       : message.includes('CA_XEP_LICH_TRUNG')
         ? 'Lịch của bạn có ca bị trùng giờ. Nhờ Admin điều chỉnh lịch trước khi vào ca.'
-        : message || 'Không thể mở ca làm việc'
+        : message || 'Không thể mở ca bán hàng'
   } finally {
     moCaLoading.value = false
   }
@@ -244,7 +244,7 @@ watch(() => route.fullPath, () => {
       <span class="status-badge" :class="caHienTai ? 'status-yellow' : 'status-gray'">
         {{ isAdmin ? (caHienTai ? 'CÓ CA ĐANG MỞ' : 'CHƯA CÓ CA MỞ') : (caHienTai ? 'ĐANG TRONG CA' : 'ĐANG XEM') }}
       </span>
-      <h1 class="screen-title">{{ isAdmin ? 'Theo dõi ca làm việc' : 'Mở ca làm việc & Kiểm đếm tiền ban đầu' }}</h1>
+      <h1 class="screen-title">{{ isAdmin ? 'Theo dõi ca bán hàng' : 'Mở ca bán hàng & Kiểm đếm tiền ban đầu' }}<span style="display:block;font-size:13px;font-weight:400;color:#64748b;margin-top:4px;">Ca bán hàng là phiên mở két &amp; bàn giao thu ngân gắn với ca làm việc đã xếp trong lịch.</span></h1>
     </div>
 
     <div v-if="caTruoc" class="previous-shift">
@@ -260,7 +260,7 @@ watch(() => route.fullPath, () => {
       <span>Ca {{ caHienTai.maCa }} · {{ caHienTai.tenCaLich || 'Ca chưa gắn lịch' }} đang mở từ {{ formatDateTime(caHienTai.thoiGianMo) }}.</span>
       <button v-if="!isAdmin" type="button" class="btn-shift-action" @click="router.push('/ban-hang')">Đi tới bán hàng</button>
     </div>
-    <div v-else-if="isAdmin" class="open-shift-info">Hiện chưa có ca làm việc nào đang mở.</div>
+    <div v-else-if="isAdmin" class="open-shift-info">Hiện chưa có ca bán hàng nào đang mở.</div>
     <form v-else class="open-shift-form" @submit.prevent="batDauCa">
       <div class="open-shift-fields">
         <div class="f-item">
@@ -279,7 +279,7 @@ watch(() => route.fullPath, () => {
       <p v-if="moCaError" class="shift-error">{{ moCaError }}</p>
       <div class="shift-form-actions">
         <button type="submit" class="btn-shift-action" :disabled="moCaLoading">
-          {{ moCaLoading ? 'Đang mở ca...' : 'Bắt đầu ca làm việc ngay' }}
+          {{ moCaLoading ? 'Đang mở ca...' : 'Mở ca bán hàng ngay' }}
         </button>
       </div>
     </form>
@@ -374,10 +374,10 @@ watch(() => route.fullPath, () => {
 
     <div class="table-wrap">
       <table class="data-table">
-        <thead><tr><th>Mã giao ca</th><th>Ca được xếp</th><th>Người mở ca</th><th>Người nhận tiếp theo</th><th>Quầy</th><th>Thời gian mở</th><th>Thời gian đóng</th><th style="text-align:right">Tiền cuối ca</th><th style="text-align:right">Chênh lệch</th><th>Trạng thái</th><th style="text-align:center">In biên lai</th></tr></thead>
+        <thead><tr><th>Mã giao ca</th><th>Ca làm việc (theo lịch)</th><th>Người mở ca</th><th>Người nhận tiếp theo</th><th>Quầy</th><th>Thời gian mở</th><th>Thời gian đóng</th><th style="text-align:right">Tiền cuối ca</th><th style="text-align:right">Chênh lệch</th><th>Trạng thái</th><th style="text-align:center">In biên lai</th></tr></thead>
         <tbody>
           <tr v-if="loading"><td colspan="11" class="text-center py-4">Đang tải dữ liệu...</td></tr>
-          <tr v-else-if="list.length === 0"><td colspan="11" class="text-center py-4">Chưa có ca làm việc nào</td></tr>
+          <tr v-else-if="list.length === 0"><td colspan="11" class="text-center py-4">Chưa có ca bán hàng nào</td></tr>
           <tr v-for="(row, idx) in list" v-else :key="row.id || idx">
             <td class="cell-code">{{ row.maCa }}</td>
             <td><span class="badge-ca">{{ row.tenCaLich || '—' }}</span></td>

@@ -28,7 +28,7 @@ import lombok.Setter;
     uniqueConstraints = {
         @UniqueConstraint(
             name = "UQ_cthd",
-            columnNames = {"id_hoa_don", "id_san_pham_chi_tiet"}
+            columnNames = {"id_hoa_don", "id_san_pham_chi_tiet", "don_gia"}
         )
     }
 )

@@ -26,6 +26,7 @@ public class TinNhan {
     public static final String GUI_KHACH = "KHACH";
     public static final String GUI_NHAN_VIEN = "NHAN_VIEN";
     public static final String GUI_AI = "AI";
+    public static final String GUI_HE_THONG = "HE_THONG";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

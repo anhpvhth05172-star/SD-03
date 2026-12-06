@@ -43,6 +43,7 @@ const ShiftSchedulePage = () => import('@/pages/Schedule/ShiftSchedulePage.vue')
 const GiaoCaListPage = () => import('@/pages/Ca/GiaoCaListPage.vue')
 const Home = () => import('@/pages/clients/views/Home.vue')
 const ProductShop = () => import('@/pages/clients/views/ProductShop.vue')
+const ProductRecommendations = () => import('@/pages/clients/views/ProductRecommendations.vue')
 const ProductDetail = () => import('@/pages/clients/views/ProductDetail.vue')
 const ProductCart = () => import('@/pages/clients/views/ProductCart.vue')
 const CheckOut = () => import('@/pages/clients/views/CheckOut.vue')
@@ -84,7 +85,7 @@ const clientLayoutRoute = {
     { path: 'tai-khoan', component: CustomerAccountPage, meta: { title: 'Tài khoản của tôi', canKhach: true } },
     { path: 'gioi-thieu', component: About, meta: { title: 'Giới thiệu' } },
     { path: 'lien-he', component: Contact, meta: { title: 'Liên hệ' } },
-    { path: 'goi-y', redirect: '/cua-hang' },
+    { path: 'goi-y', name: 'ProductRecommendations', component: ProductRecommendations, meta: { title: 'Gợi ý sản phẩm' } },
     { path: 'thanh-toan-vnpay', name: 'ClientVNPayReturn', component: VNPayReturn, meta: { title: 'Kết quả thanh toán VNPay' } },
   ],
 }
@@ -139,8 +140,8 @@ const adminChildrenRoutes = [
   { path: 'giam-gia', redirect: '/phieu-giam-gia' },
   { path: 'thong-ke', component: StatisticsPage, meta: { ...metaBo, title: 'Thống kê', roles: ['ADMIN'] } },
   { path: 'cai-dat-phi-ship', component: ShippingFeeSettingsPage, meta: { ...metaBo, title: 'Cài đặt phí ship', roles: ['ADMIN'] } },
-  { path: 'lich-lam-viec', component: WorkSchedulePage, meta: { ...metaBo, title: 'Quản lý lịch làm việc', roles: ['ADMIN', 'STAFF', 'NHAN_VIEN'] } },
-  { path: 'lich-ca-lam', component: ShiftSchedulePage, meta: { ...metaBo, title: 'Lịch ca làm', roles: ['ADMIN', 'STAFF', 'NHAN_VIEN'] } },
+  { path: 'lich-lam-viec', component: WorkSchedulePage, meta: { ...metaBo, title: 'Lịch làm việc', roles: ['ADMIN', 'STAFF', 'NHAN_VIEN'] } },
+  { path: 'lich-ca-lam', component: ShiftSchedulePage, meta: { ...metaBo, title: 'Quản lý ca làm việc', roles: ['ADMIN', 'STAFF', 'NHAN_VIEN'] } },
   { path: 'lich-su-hoat-dong', redirect: '/ca' },
   { path: 'quan-ly-khach-hang', component: CustomerListPage, meta: { ...metaBo, title: 'Quản lý khách hàng' } },
   { path: 'quan-ly-khach-hang/them', component: CustomerCreatePage, meta: { ...metaBo, title: 'Quản lý khách hàng' } },
@@ -149,8 +150,8 @@ const adminChildrenRoutes = [
   { path: 'quan-ly-nhan-vien/them', component: EmployeeCreatePage, meta: { ...metaBo, title: 'Quản lý nhân viên', roles: ['ADMIN'] } },
   { path: 'quan-ly-nhan-vien/:id/sua', component: EmployeeCreatePage, meta: { ...metaBo, title: 'Quản lý nhân viên', roles: ['ADMIN'] } },
   { path: 'chat', component: StaffChatPage, meta: { ...metaBo, title: 'Chat khách hàng' } },
-  { path: 'ca', name: 'GiaoCaList', component: GiaoCaListPage, meta: { ...metaBo, title: 'Lịch sử giao ca' } },
-  { path: 'ca/:id/doi-soat', name: 'GiaoCaDoiSoat', component: () => import('@/pages/Ca/GiaoCaDoiSoatPage.vue'), meta: { ...metaBo, title: 'Đối soát ca' } },
+  { path: 'ca', name: 'GiaoCaList', component: GiaoCaListPage, meta: { ...metaBo, title: 'Lịch sử làm việc' } },
+  { path: 'ca/:id/doi-soat', name: 'GiaoCaDoiSoat', component: () => import('@/pages/Ca/GiaoCaDoiSoatPage.vue'), meta: { ...metaBo, title: 'Đối soát ca bán hàng' } },
 ]
 
 const adminRoutes = [

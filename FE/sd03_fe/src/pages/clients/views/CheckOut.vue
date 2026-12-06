@@ -1,9 +1,10 @@
 <script setup>
-import { reactive, ref, computed, watch, onMounted, nextTick } from "vue";
+import { reactive, ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { useRoute } from "vue-router";
 import QRCode from "qrcode";
 import SearchableSelect from "@/components/SearchableSelect.vue";
 import * as store from "../store";
+import http from "@/api/http";
 import { createInvoice } from "@/api/invoice";
 import { listVouchers, suDungCuaToi } from "@/api/voucher";
 import { getProvinces, getWards, getServices, tinhPhi, getFreeshipConfig } from "@/api/shipping";
@@ -53,25 +54,6 @@ const shippingError = ref("");
 const savedAddressToRestore = ref(null);
 let shippingRequestId = 0;
 
-const getToken = () => {
-  for (const area of [localStorage, sessionStorage]) {
-    const token = area.getItem("polyshoes_token") || area.getItem("token") || area.getItem("accessToken");
-    if (token) return token;
-  }
-  return "";
-};
-
-const authHeaders = () => {
-  const t = getToken();
-  return t ? { Authorization: `Bearer ${t}` } : {};
-};
-
-async function getJson(url) {
-  const res = await fetch(url, { headers: authHeaders() });
-  if (!res.ok) throw new Error(res.status);
-  return res.json();
-}
-
 function getLoggedInUser() {
   const user = getUser();
   if (!user || !isKhachHangDangNhap()) return null;
@@ -89,7 +71,7 @@ async function fetchCustomer() {
   }
 
   try {
-    const profile = await getJson("/api/auth/thong-tin");
+    const { data: profile } = await http.get("/auth/thong-tin");
     return { ...u, ...profile, id: profile.id ?? u.idKhachHang ?? u.id };
   } catch (e) {
     console.warn("[Checkout] Không tải được thông tin phiên:", e.message);
@@ -97,12 +79,24 @@ async function fetchCustomer() {
   }
 }
 
-const customer = ref(null);
+const customer = ref(getLoggedInUser());
 const CHECKOUT_DRAFT_KEY = "ps_checkout_draft_v1";
 let isRestoringDraft = false;
 let pendingDraftRegion = null;
 
+const handleAuthLogout = () => {
+  customer.value = null;
+  selectedAddr.value = null;
+  customAddress.value = null;
+  clearCheckoutDraft();
+  f.name = "";
+  f.phone = "";
+  f.email = "";
+  f.address = "";
+};
+
 onMounted(async () => {
+  window.addEventListener("auth:logout", handleAuthLogout);
   isRestoringDraft = true;
   try {
     applyCheckoutDraftFields();
@@ -124,6 +118,12 @@ onMounted(async () => {
   } finally {
     isRestoringDraft = false;
   }
+});
+
+onUnmounted(() => {
+  window.removeEventListener("auth:logout", handleAuthLogout);
+  stopQrPaymentPolling();
+  stopAutoCountdown();
 });
 
 /* ============== ADAPTER theo JSON thực tế ============== */
@@ -166,7 +166,7 @@ const itemImage = (i) => i.hinhAnh || i.img || i.image || null;
 
 // Ảnh lỗi -> hiện emoji thay thế
 const imgFailed = ref({});
-const itemKey = (i) => `${i.id}-${i.size}`;
+const itemKey = (i) => `${i.idSanPhamChiTiet ?? i.variantId ?? i.id}-${i.size}-${i.price}`;
 
 // Tổng số lượng sản phẩm khách đã chọn (cộng dồn qty của từng dòng)
 const totalQty = computed(() =>
@@ -276,8 +276,8 @@ function checkVoucher(detail, ignoreMin = false) {
   }
 
   const min = VF.min(detail);
-  if (!ignoreMin && orderTotal.value < min)
-    return `Mua thêm ${money(min - orderTotal.value)} để dùng mã này (Đơn từ ${money(min)}).`;
+  if (!ignoreMin && cartTotal.value < min)
+    return `Mua thêm ${money(min - cartTotal.value)} để dùng mã này (Đơn từ ${money(min)}).`;
 
   return "";
 }
@@ -341,11 +341,11 @@ const addrModalForm = reactive({
 
 const currentSelectedSavedAddr = computed(() => {
   if (!isLoggedIn.value) return null;
-  if (customAddress.value && selectedAddr.value === customAddress.value.id) {
+  if (customAddress.value && String(selectedAddr.value) === String(customAddress.value.id)) {
     return customAddress.value;
   }
   if (selectedAddr.value && selectedAddr.value !== "new") {
-    const found = savedAddresses.value.find((a) => a.id === selectedAddr.value);
+    const found = savedAddresses.value.find((a) => String(a.id) === String(selectedAddr.value));
     if (found) return found;
   }
   if (customAddress.value) return customAddress.value;
@@ -459,16 +459,20 @@ async function openAddAddressModal() {
 
 async function saveAddrModalForm() {
   addrModalError.value = "";
-  const cleanName = addrModalForm.name.trim();
+  const cleanName = chuanHoaKhoangTrang(addrModalForm.name);
   const cleanPhone = addrModalForm.phone.trim();
-  const cleanStreet = addrModalForm.street.trim();
+  const cleanStreet = chuanHoaKhoangTrang(addrModalForm.street);
 
-  if (!cleanName) {
-    addrModalError.value = "Vui lòng nhập họ và tên người nhận.";
+  if (!cleanName || cleanName.length < 2) {
+    addrModalError.value = "Họ và tên phải có ít nhất 2 ký tự.";
     return;
   }
-  if (!/^0\d{9}$/.test(cleanPhone)) {
-    addrModalError.value = "Số điện thoại phải gồm 10 chữ số, bắt đầu bằng số 0.";
+  if (cleanName.length > 150) {
+    addrModalError.value = "Họ và tên tối đa 150 ký tự.";
+    return;
+  }
+  if (!/^0[35789]\d{8}$/.test(cleanPhone)) {
+    addrModalError.value = "Số điện thoại phải gồm 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09.";
     return;
   }
   if (!addrModalForm.provinceId) {
@@ -479,8 +483,12 @@ async function saveAddrModalForm() {
     addrModalError.value = "Vui lòng chọn Phường / Xã.";
     return;
   }
-  if (!cleanStreet) {
-    addrModalError.value = "Vui lòng nhập địa chỉ cụ thể (số nhà, tên đường...).";
+  if (!cleanStreet || cleanStreet.length < 2) {
+    addrModalError.value = "Địa chỉ cụ thể phải có ít nhất 2 ký tự.";
+    return;
+  }
+  if (cleanStreet.length > 255) {
+    addrModalError.value = "Địa chỉ cụ thể tối đa 255 ký tự.";
     return;
   }
 
@@ -509,30 +517,19 @@ async function saveAddrModalForm() {
 
   addrModalSaving.value = true;
   try {
-    const res = await fetch("/api/auth/thong-tin", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json", ...authHeaders() },
-      body: JSON.stringify({
-        idDiaChi: addrModalForm.id,
-        tenDiaChi: cleanName,
-        tenKhachHang: cleanName,
-        soDienThoai: cleanPhone,
-        tinhThanhPho: provObj?.name || "",
-        phuong: wardObj?.name || "",
-        diaChiCuThe: cleanStreet,
-        macDinh: !!addrModalForm.isDefault,
-      }),
-    });
-    if (!res.ok) {
-      let errJson = {};
-      try {
-        errJson = await res.json();
-      } catch {
-        /* ignore non-JSON error body */
-      }
-      throw new Error(errJson.message || `Không thể lưu địa chỉ (mã lỗi ${res.status}).`);
+    const payload = {
+      idDiaChi: addrModalForm.id,
+      tenDiaChi: cleanName,
+      tinhThanhPho: provObj?.name || "",
+      phuong: wardObj?.name || "",
+      diaChiCuThe: cleanStreet,
+      macDinh: !!addrModalForm.isDefault,
+    };
+    if (!customer.value?.soDienThoai) {
+      payload.soDienThoai = cleanPhone;
     }
-    const updatedProfile = await res.json();
+    const res = await http.put("/auth/thong-tin", payload);
+    const updatedProfile = res.data || {};
     const editedId = addrModalForm.id;
     customer.value = { ...customer.value, ...updatedProfile, id: updatedProfile.id ?? customer.value?.id };
 
@@ -549,6 +546,8 @@ async function saveAddrModalForm() {
     if (targetId) {
       chooseAddress(targetId);
     }
+    f.name = cleanName;
+    f.phone = cleanPhone;
 
     isEditingAddressInModal.value = false;
     isAddressModalOpen.value = false;
@@ -557,7 +556,7 @@ async function saveAddrModalForm() {
       editedId ? "Đã cập nhật địa chỉ nhận hàng!" : "Đã thêm và chọn địa chỉ nhận hàng mới!",
     );
   } catch (e) {
-    addrModalError.value = e.message || "Không thể lưu địa chỉ, vui lòng thử lại.";
+    addrModalError.value = e.response?.data?.message || e.message || "Không thể lưu địa chỉ, vui lòng thử lại.";
   } finally {
     addrModalSaving.value = false;
   }
@@ -565,7 +564,7 @@ async function saveAddrModalForm() {
 
 function chooseAddress(id) {
   selectedAddr.value = id;
-  if (customAddress.value && id === customAddress.value.id) {
+  if (customAddress.value && String(id) === String(customAddress.value.id)) {
     const a = customAddress.value;
     f.name = a.name;
     f.phone = a.phone;
@@ -574,7 +573,7 @@ function chooseAddress(id) {
     restoreSavedAddressRegion();
     return;
   }
-  const a = savedAddresses.value.find((x) => x.id === id);
+  const a = savedAddresses.value.find((x) => String(x.id) === String(id));
   if (!a) return;
   const base = currentUser.value ? userInfo(currentUser.value) : { name: "", phone: "" };
   f.name = a.name || base.name;
@@ -735,7 +734,7 @@ const lockPhone = computed(
 // Địa chỉ: khóa khi đang dùng địa chỉ đã lưu, chỉ nhập được khi chọn "Nhập địa chỉ mới"
 const lockAddress = computed(
   () => isLoggedIn.value && selectedAddr.value !== "new"
-    && !!savedAddresses.value.find((a) => a.id === selectedAddr.value)?.street,
+    && !!savedAddresses.value.find((a) => String(a.id) === String(selectedAddr.value))?.street,
 );
 
 function syncLoggedInContactFromAddress(addr = currentSelectedSavedAddr.value) {
@@ -796,6 +795,7 @@ function saveCheckoutDraft() {
     const prev = readCheckoutDraft();
     const pendingWard = Boolean(savedWardToRestore.value || pendingDraftRegion);
     const payload = {
+      userId: customer.value?.id ?? null,
       name: f.name || "",
       phone: f.phone || "",
       email: f.email || "",
@@ -826,6 +826,12 @@ function clearCheckoutDraft() {
 function applyCheckoutDraftFields() {
   const draft = readCheckoutDraft();
   if (!draft) return false;
+  const loggedUser = getLoggedInUser();
+  const currentUid = loggedUser?.id ?? null;
+  if ((draft.userId ?? null) !== currentUid) {
+    clearCheckoutDraft();
+    return false;
+  }
   let restored = false;
   if (typeof draft.name === "string" && draft.name) { f.name = draft.name; restored = true; }
   if (typeof draft.phone === "string" && draft.phone) { f.phone = draft.phone; restored = true; }
@@ -836,7 +842,7 @@ function applyCheckoutDraftFields() {
     f.pay = draft.pay;
     restored = true;
   }
-  if (getLoggedInUser()) {
+  if (loggedUser) {
     if (draft.customAddress && typeof draft.customAddress === "object") {
       customAddress.value = draft.customAddress;
       selectedAddr.value = draft.selectedAddr ?? draft.customAddress.id;
@@ -905,7 +911,7 @@ const voucherIsAvailable = (v) => {
     && (!end || now <= end);
 };
 const voucherSuggestion = computed(() => availableVouchers.value
-  .filter((v) => !checkVoucher(v, true) && Number(v.hoaDonToiThieu || 0) > orderTotal.value)
+  .filter((v) => !checkVoucher(v, true) && Number(v.hoaDonToiThieu || 0) > cartTotal.value)
   .sort((a, b) => Number(a.hoaDonToiThieu) - Number(b.hoaDonToiThieu))[0] || null);
 
 function formatVoucherValue(v) {
@@ -914,8 +920,8 @@ function formatVoucherValue(v) {
     : `Giảm ${money(v.giaTriGiam || 0)}`;
 }
 
-const discount = computed(() => calcDiscount(voucher.value, orderTotal.value));
-const finalTotal = computed(() => orderTotal.value - discount.value);
+const discount = computed(() => calcDiscount(voucher.value, cartTotal.value));
+const finalTotal = computed(() => Math.max(0, cartTotal.value - discount.value) + actualShippingFee.value);
 
 const applying = ref(false);
 async function applyVoucher() {
@@ -969,15 +975,15 @@ function onRemoveClick() {
   removeVoucher();
 }
 // Giỏ thay đổi làm không còn đủ điều kiện -> tự động tìm mã tốt nhất
-watch(orderTotal, () => {
-  if (voucher.value && orderTotal.value < (voucher.value.min || 0)) {
+watch(cartTotal, () => {
+  if (voucher.value && cartTotal.value < (voucher.value.min || 0)) {
     const oldCode = voucher.value.code;
     removeVoucher();
 
     // Tự động tìm voucher tốt nhất còn đủ điều kiện
     const eligible = availableVouchers.value
       .filter((v) => !checkVoucher(v))
-      .map((v) => ({ v, d: calcDiscount(toVoucher(v), orderTotal.value) }))
+      .map((v) => ({ v, d: calcDiscount(toVoucher(v), cartTotal.value) }))
       .filter((x) => x.d > 0)
       .sort((a, b) => b.d - a.d);
 
@@ -1030,7 +1036,7 @@ async function loadVouchers() {
 
 // Danh sách tất cả phiếu giảm giá kèm kiểm tra cái nào dùng được / không dùng được
 const voucherOptions = computed(() => {
-  const total = orderTotal.value;
+  const total = cartTotal.value;
   const cid = customer.value?.id ? Number(customer.value.id) : null;
   const list = allVouchers.value
     .filter((d) => {
@@ -1077,11 +1083,11 @@ const usableVoucherCount = computed(() => voucherOptions.value.filter((o) => o.e
 const bestVoucher = computed(() => voucherOptions.value.find((o) => o.best && o.eligible) || null);
 
 // Tự động áp dụng duy nhất voucher tốt nhất VÀ dùng được; nếu không dùng được thì tuyệt đối không tự áp dụng.
-watch([bestVoucher, orderTotal, customer, myVoucherUsage], ([best]) => {
+watch([bestVoucher, cartTotal, customer, myVoucherUsage], ([best]) => {
   if (voucher.value) {
     const raw = allVouchers.value.find((x) => VF.id(x) === voucher.value.id);
     const err = raw ? checkVoucher(raw, false) : "Mã giảm giá không còn khả dụng.";
-    if (err || calcDiscount(voucher.value, orderTotal.value) <= 0) {
+    if (err || calcDiscount(voucher.value, cartTotal.value) <= 0) {
       voucher.value = null;
       selectedVoucherId.value = "";
     }
@@ -1092,7 +1098,7 @@ watch([bestVoucher, orderTotal, customer, myVoucherUsage], ([best]) => {
   const savedCode = sessionStorage.getItem("ps_selected_voucher_code");
   if (savedCode && !manualRemoved.value) {
     const found = allVouchers.value.find((v) => String(VF.code(v)).toUpperCase() === savedCode.toUpperCase());
-    if (found && !checkVoucher(found, false) && calcDiscount(toVoucher(found), orderTotal.value) > 0) {
+    if (found && !checkVoucher(found, false) && calcDiscount(toVoucher(found), cartTotal.value) > 0) {
       const v = toVoucher(found);
       voucher.value = v;
       selectedVoucherId.value = String(v.id);
@@ -1437,23 +1443,7 @@ async function submit() {
     payload.trangThai = "CHO_THANH_TOAN";
     console.log(`[Checkout] ${f.pay.toUpperCase()} payload:`, payload);
     try {
-      const res = await fetch("/api/vnpay/create-payment", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        let errJson = {};
-        try {
-          errJson = await res.json();
-        } catch { /* Response có thể không phải JSON. */ }
-        throw new Error(
-          errJson.message || `Lỗi tạo thanh toán (mã lỗi ${res.status}).`,
-        );
-      }
-
-      const payData = await res.json();
+      const { data: payData } = await http.post("/vnpay/create-payment", payload);
       if (f.pay === "vnpay") {
         if (payData?.paymentUrl) {
           if (isBuyNowMode.value) {
@@ -1786,12 +1776,7 @@ const startQrPaymentPolling = () => {
   qrPollTimer = setInterval(async () => {
     if (!isQrModalOpen.value || qrConfirming.value || !qrModalData.value.orderId) return;
     try {
-      const res = await fetch(`/api/vnpay/trang-thai/${qrModalData.value.orderId}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() }
-      });
-      if (!res.ok) return;
-      const data = await res.json();
+      const { data } = await http.post(`/vnpay/trang-thai/${qrModalData.value.orderId}`, {});
       if (data?.paid) {
         await finishQrOrderSuccess(data);
       }
@@ -1849,15 +1834,8 @@ const confirmQrPayment = async () => {
   qrConfirming.value = true;
 
   try {
-    const res = await fetch(`/api/vnpay/xac-nhan-qr/${qrModalData.value.orderId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders() }
-    });
-    const result = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(result?.message || `Không thể xác nhận thanh toán (mã ${res.status}).`);
-    }
-    await finishQrOrderSuccess(result);
+    const { data: result } = await http.post(`/vnpay/xac-nhan-qr/${qrModalData.value.orderId}`, {});
+    await finishQrOrderSuccess(result || {});
   } catch (err) {
     console.error('Lỗi xác nhận thanh toán QR:', err);
     notifyError('Lỗi xác nhận', err.message || 'Không thể xác nhận thanh toán!');
@@ -1967,7 +1945,7 @@ const confirmQrPayment = async () => {
                     <i class="bi bi-geo-alt-fill me-1"></i>Địa chỉ nhận hàng
                   </span>
                   <span v-if="currentSelectedSavedAddr.isDefault" class="badge bg-primary px-2 py-1" style="font-size: 11px;">Mặc định</span>
-                  <span v-else-if="selectedAddr?.startsWith('guest_') || selectedAddr === 'custom'" class="badge bg-success px-2 py-1" style="font-size: 11px;">Vừa thêm</span>
+                  <span v-else-if="String(selectedAddr || '').startsWith('guest_') || selectedAddr === 'custom'" class="badge bg-success px-2 py-1" style="font-size: 11px;">Vừa thêm</span>
                   <span v-else class="badge bg-secondary-subtle text-dark px-2 py-1" style="font-size: 11px;">Đã lưu</span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
@@ -2226,7 +2204,7 @@ const confirmQrPayment = async () => {
               </button>
             </div>
             <div v-if="!voucher && voucherSuggestion" class="small text-primary mt-2">
-              Mua thêm {{ money(Number(voucherSuggestion.hoaDonToiThieu) - orderTotal) }} để dùng
+              Mua thêm {{ money(Math.max(0, Number(voucherSuggestion.hoaDonToiThieu) - cartTotal)) }} để dùng
               <strong>{{ voucherSuggestion.maPhieuGiamGia }}</strong>
               ({{ formatVoucherValue(voucherSuggestion) }}).
             </div>
@@ -2527,9 +2505,9 @@ const confirmQrPayment = async () => {
             <div v-if="!isEditingAddressInModal" class="d-flex flex-column gap-2">
               <!-- Địa chỉ custom/guest vừa thêm nếu có -->
               <div
-                v-if="customAddress && !savedAddresses.some(x => x.id === customAddress.id)"
+                v-if="customAddress && !savedAddresses.some(x => String(x.id) === String(customAddress.id))"
                 class="p-3 rounded-3 border d-flex align-items-center justify-content-between gap-2"
-                :style="selectedAddr === customAddress.id ? 'border-color: #dc2626 !important; background: #fef2f2;' : 'cursor: pointer; background: #fff;'"
+                :style="String(selectedAddr) === String(customAddress.id) ? 'border-color: #dc2626 !important; background: #fef2f2;' : 'cursor: pointer; background: #fff;'"
                 @click="selectAddrAndClose(customAddress.id)"
               >
                 <div class="min-w-0 me-2">
@@ -2538,15 +2516,15 @@ const confirmQrPayment = async () => {
                     <span>·</span>
                     <span>{{ customAddress.phone }}</span>
                     <span class="badge bg-success">Vừa thêm</span>
-                    <span v-if="selectedAddr === customAddress.id" class="badge bg-danger">Đang chọn</span>
+                    <span v-if="String(selectedAddr) === String(customAddress.id)" class="badge bg-danger">Đang chọn</span>
                   </div>
                   <div class="small text-muted">{{ customAddress.address }}</div>
                 </div>
                 <div class="d-flex align-items-center gap-2 flex-shrink-0">
                   <button type="button" class="btn btn-sm rounded-pill px-3 py-1 fw-bold"
-                    :class="selectedAddr === customAddress.id ? 'btn-danger' : 'btn-outline-secondary'"
+                    :class="String(selectedAddr) === String(customAddress.id) ? 'btn-danger' : 'btn-outline-secondary'"
                     @click.stop="selectAddrAndClose(customAddress.id)">
-                    {{ selectedAddr === customAddress.id ? 'Đang chọn' : 'Chọn' }}
+                    {{ String(selectedAddr) === String(customAddress.id) ? 'Đang chọn' : 'Chọn' }}
                   </button>
                 </div>
               </div>
@@ -2556,7 +2534,7 @@ const confirmQrPayment = async () => {
                 v-for="a in savedAddresses"
                 :key="a.id"
                 class="p-3 rounded-3 border d-flex align-items-center justify-content-between gap-2"
-                :style="selectedAddr === a.id ? 'border-color: #dc2626 !important; background: #fef2f2;' : 'cursor: pointer; background: #fff;'"
+                :style="String(selectedAddr) === String(a.id) ? 'border-color: #dc2626 !important; background: #fef2f2;' : 'cursor: pointer; background: #fff;'"
                 @click="selectAddrAndClose(a.id)"
               >
                 <div class="min-w-0 me-2">
@@ -2565,7 +2543,7 @@ const confirmQrPayment = async () => {
                     <span>·</span>
                     <span>{{ a.phone || userInfo(currentUser).phone }}</span>
                     <span v-if="a.isDefault" class="badge bg-primary">Mặc định</span>
-                    <span v-if="selectedAddr === a.id" class="badge bg-danger">Đang chọn</span>
+                    <span v-if="String(selectedAddr) === String(a.id)" class="badge bg-danger">Đang chọn</span>
                   </div>
                   <div class="small text-muted">{{ a.address }}</div>
                 </div>
@@ -2575,9 +2553,9 @@ const confirmQrPayment = async () => {
                     Sửa
                   </button>
                   <button type="button" class="btn btn-sm rounded-pill px-3 py-1 fw-bold"
-                    :class="selectedAddr === a.id ? 'btn-danger' : 'btn-outline-secondary'"
+                    :class="String(selectedAddr) === String(a.id) ? 'btn-danger' : 'btn-outline-secondary'"
                     @click.stop="selectAddrAndClose(a.id)">
-                    {{ selectedAddr === a.id ? 'Đang chọn' : 'Chọn' }}
+                    {{ String(selectedAddr) === String(a.id) ? 'Đang chọn' : 'Chọn' }}
                   </button>
                 </div>
               </div>

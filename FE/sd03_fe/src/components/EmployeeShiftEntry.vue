@@ -23,7 +23,7 @@ const taiCa = async () => {
   try {
     caHienTai.value = await getDangMo()
   } catch (error) {
-    console.error('Lỗi tải ca làm việc:', error)
+    console.error('Lỗi tải ca bán hàng:', error)
   } finally {
     dangTai.value = false
   }
@@ -66,7 +66,7 @@ const xacNhanMoCa = async () => {
     } else if (message.includes('CA_XEP_LICH_TRUNG')) {
       loi.value = 'Lịch của bạn có ca bị trùng giờ. Nhờ Admin điều chỉnh lịch trước khi vào ca.'
     } else {
-      loi.value = message || 'Không thể mở ca làm việc'
+      loi.value = message || 'Không thể mở ca bán hàng'
     }
   } finally {
     dangMo.value = false
@@ -87,9 +87,9 @@ watch(() => route.fullPath, taiCa)
       <span class="shift-entry-dot"></span>
       <span v-if="dangTai">Đang tải trạng thái ca...</span>
       <span v-else-if="caHienTai">
-        Đang trong ca {{ caHienTai.tenCaLich || caHienTai.maCa }}<template v-if="caHienTai.tenCaLich"> · Mã {{ caHienTai.maCa }}</template> · Mở lúc {{ formatDateTime(caHienTai.thoiGianMo) }}
+        Đang trong ca bán hàng {{ caHienTai.tenCaLich || caHienTai.maCa }}<template v-if="caHienTai.tenCaLich"> · Mã {{ caHienTai.maCa }}</template> · Mở lúc {{ formatDateTime(caHienTai.thoiGianMo) }}
       </span>
-      <span v-else>Chế độ xem · Chưa mở ca làm việc</span>
+      <span v-else>Chế độ xem · Chưa mở ca bán hàng</span>
     </div>
     <button v-if="!dangTai && !caHienTai" type="button" class="shift-entry-button" @click="batDauMoCa">
       Mở ca
@@ -100,7 +100,7 @@ watch(() => route.fullPath, taiCa)
 
     <div v-if="moModal" class="shift-modal-backdrop" @click.self="moModal = false">
       <form class="shift-modal" @submit.prevent="xacNhanMoCa">
-        <h2>Mở ca làm việc</h2>
+        <h2>Mở ca bán hàng</h2>
         <p>Nhập số tiền kiểm đếm ban đầu trước khi bắt đầu ca.</p>
         <label for="shift-opening-cash">Tiền đầu ca</label>
         <div class="shift-cash-input">

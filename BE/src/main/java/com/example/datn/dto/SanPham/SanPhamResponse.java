@@ -45,6 +45,7 @@ public class SanPhamResponse {
     private java.math.BigDecimal giaSauGiamMax;
     private String hinhAnhDaiDien;
     private Boolean trangThai;
+    private Long tongDaBan;
     private LocalDateTime ngayTao;
     private LocalDateTime ngayCapNhat;
 }

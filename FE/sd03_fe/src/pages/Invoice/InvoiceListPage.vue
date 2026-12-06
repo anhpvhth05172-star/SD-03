@@ -18,11 +18,11 @@ const router = useRouter()
 
 const tabs = [
   { key: 'ALL', label: 'Tất cả' },
+  { key: 'CHO_THANH_TOAN', label: 'Chờ thanh toán' },
   { key: 'CHO_XAC_NHAN', label: 'Chờ xác nhận' },
   { key: 'DA_XAC_NHAN', label: 'Đã xác nhận' },
   { key: 'CHO_GIAO_HANG', label: 'Chờ giao hàng' },
   { key: 'DANG_GIAO_HANG', label: 'Đang giao hàng' },
-  { key: 'DA_GIAO_HANG', label: 'Đã giao hàng' },
   { key: 'DA_HOAN_THANH', label: 'Đã hoàn thành' },
   { key: 'DA_HUY', label: 'Đã hủy' },
   { key: 'CHO_HOAN_TIEN', label: 'Chờ hoàn tiền' },
@@ -251,12 +251,12 @@ const pageList = computed(() => {
 })
 
 const statusPill = (value) => {
-  if (['Đã hoàn thành', 'Đã giao hàng'].includes(value)) return 'inv-pill-green'
+  if (['Đã hoàn thành', 'Đã giao hàng', 'Đã thanh toán'].includes(value)) return 'inv-pill-green'
   if (['Đã xác nhận'].includes(value)) return 'inv-pill-sky'
   if (['Chờ giao hàng'].includes(value)) return 'inv-pill-blue'
   if (['Đang giao hàng'].includes(value)) return 'inv-pill-teal'
   if (['Đã hủy', 'Đã hoàn tiền', 'Chờ hoàn tiền', 'Giao hàng thất bại'].includes(value)) return 'inv-pill-red'
-  if (['Chờ xác nhận'].includes(value)) return 'inv-pill-amber'
+  if (['Chờ thanh toán', 'Chờ xác nhận'].includes(value)) return 'inv-pill-amber'
   return 'inv-pill-gray'
 }
 
@@ -503,7 +503,7 @@ onMounted(load)
                     <span>{{ loaiDonMeta(row).label }}</span>
                   </span>
                 </td>
-                <td class="text-end price-plain-text">{{ tongTienText(row.tongTien) }}</td>
+                <td class="text-end price-plain-text">{{ tongTienText(row.tienSauGiamGia ?? row.tongTien) }}</td>
                 <td class="date-plain-text">{{ fmtNgayTao(row.ngayTao) }}</td>
                 <td class="text-center">
                   <span class="inv-pill" :class="statusPill(row.trangThai)">{{ row.trangThai }}</span>

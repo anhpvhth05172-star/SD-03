@@ -38,5 +38,19 @@ public interface ChiTietHoaDonRepository extends JpaRepository<ChiTietHoaDon, Lo
     List<Object[]> tongSoLuongTheoHoaDon(@Param("ids") List<Long> ids);
 
     List<ChiTietHoaDon> findByHoaDon_Id(Long hoaDonId);
+
+    @Query("""
+        SELECT sp.id, SUM(ct.soLuong)
+        FROM ChiTietHoaDon ct
+        JOIN ct.hoaDon hd
+        JOIN ct.sanPhamChiTiet spct
+        JOIN spct.sanPham sp
+        WHERE hd.daXoa = false
+          AND hd.trangThai NOT IN ('DA_HUY', 'DA_HOAN_TIEN', 'CHO_THANH_TOAN')
+          AND sp.trangThai = true
+        GROUP BY sp.id
+        ORDER BY SUM(ct.soLuong) DESC, sp.id DESC
+        """)
+    List<Object[]> findTopSellingSanPhamIds(org.springframework.data.domain.Pageable pageable);
 }
 

@@ -16,6 +16,7 @@ import com.example.datn.dto.DotGiamGia.GiaKhuyenMai;
 import com.example.datn.dto.HoaDon.ChiTietHoaDonRequest;
 import com.example.datn.dto.HoaDon.HoaDonDTO;
 import com.example.datn.dto.HoaDon.HoaDonRequest;
+import com.example.datn.entity.ChiTietHoaDon;
 import com.example.datn.entity.HoaDon;
 import com.example.datn.entity.KhachHang;
 import com.example.datn.entity.LichSuSuDungPhieuGiamGia;
@@ -388,7 +389,43 @@ class HoaDonServicePhieuGiamGiaTest {
     }
 
     @Test
-    void trungSanPhamNhieuDong_BatLoi() {
+    void cungSanPhamKhacGia_LuuHaiDongVaTruTongTonKho() {
+        chuanBi(null);
+
+        HoaDonRequest req = yeuCau(null, KH_A);
+        ChiTietHoaDonRequest dong2 = new ChiTietHoaDonRequest();
+        dong2.setIdSanPhamChiTiet(SPCT_ID);
+        dong2.setSoLuong(2);
+        dong2.setDonGia(new BigDecimal("800000"));
+        req.setChiTiet(List.of(req.getChiTiet().get(0), dong2));
+
+        HoaDonDTO dto = service.create(req);
+
+        assertThat(dto.getTongTien()).isEqualByComparingTo("2600000");
+        assertThat(dto.getTienSauGiamGia()).isEqualByComparingTo("2600000");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ChiTietHoaDon>> capChiTiet = ArgumentCaptor.forClass(List.class);
+        verify(chiTietHoaDonRepository).saveAllAndFlush(capChiTiet.capture());
+        List<ChiTietHoaDon> savedLines = capChiTiet.getValue();
+        assertThat(savedLines).hasSize(2);
+        assertThat(savedLines).anySatisfy(line -> {
+            assertThat(line.getDonGia()).isEqualByComparingTo("1000000");
+            assertThat(line.getSoLuong()).isEqualTo(1);
+        });
+        assertThat(savedLines).anySatisfy(line -> {
+            assertThat(line.getDonGia()).isEqualByComparingTo("800000");
+            assertThat(line.getSoLuong()).isEqualTo(2);
+        });
+
+        ArgumentCaptor<SanPhamChiTiet> capSpct = ArgumentCaptor.forClass(SanPhamChiTiet.class);
+        verify(sanPhamChiTietRepository, org.mockito.Mockito.atLeastOnce()).save(capSpct.capture());
+        List<SanPhamChiTiet> savedSpcts = capSpct.getAllValues();
+        assertThat(savedSpcts.get(savedSpcts.size() - 1).getSoLuong()).isEqualTo(7);
+    }
+
+    @Test
+    void cungSanPhamCungGia_GopThanhMotDong() {
         chuanBi(null);
 
         HoaDonRequest req = yeuCau(null, KH_A);
@@ -398,9 +435,37 @@ class HoaDonServicePhieuGiamGiaTest {
         dong2.setDonGia(new BigDecimal("1000000"));
         req.setChiTiet(List.of(req.getChiTiet().get(0), dong2));
 
-        assertThatThrownBy(() -> service.create(req))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Mỗi dòng chi tiết phải chọn một biến thể riêng");
+        HoaDonDTO dto = service.create(req);
+
+        assertThat(dto.getTongTien()).isEqualByComparingTo("3000000");
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<ChiTietHoaDon>> capChiTiet = ArgumentCaptor.forClass(List.class);
+        verify(chiTietHoaDonRepository).saveAllAndFlush(capChiTiet.capture());
+        List<ChiTietHoaDon> savedLines = capChiTiet.getValue();
+        assertThat(savedLines).hasSize(1);
+        assertThat(savedLines.get(0).getSoLuong()).isEqualTo(3);
+        assertThat(savedLines.get(0).getDonGia()).isEqualByComparingTo("1000000");
+    }
+
+    @Test
+    void donOnline_PhieuPhanTramChiTinhTrenTienHangKhongTinhPhiShip() {
+        chuanBi(phieu("PERCENT", "20", 1));
+
+        HoaDonRequest req = yeuCau(PGG_ID, KH_A);
+        req.setLoaiDon("Online");
+        req.setPhiVanChuyen(new BigDecimal("30000"));
+        req.setDiaChiNhanHang("12 Le Loi, Phuong Ben Nghe, Quan 1, TP Ho Chi Minh");
+        req.setToProvinceId(202);
+        req.setToDistrictId(1442);
+        req.setToWardCode("20107");
+
+        HoaDonDTO dto = service.create(req);
+
+        assertThat(dto.getPhiVanChuyen()).isEqualByComparingTo("30000");
+        assertThat(dto.getTongTien()).isEqualByComparingTo("1030000");
+        assertThat(dto.getTienGiam()).isEqualByComparingTo("200000");
+        assertThat(dto.getTienSauGiamGia()).isEqualByComparingTo("830000");
     }
 
     @Test

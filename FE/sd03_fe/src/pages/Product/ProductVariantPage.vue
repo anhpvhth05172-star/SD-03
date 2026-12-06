@@ -46,56 +46,23 @@ const pageSize = ref(10)
 const pageSizeOptions = [5, 10, 20, 50]
 
 const selectedIds = ref([])
-const posPendingOrders = ref([])
-
-const getTodayDateString = () => {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-const loadPosPendingOrders = () => {
-  try {
-    const savedDate = localStorage.getItem('polyshoes_pos_pending_date_v1')
-    const today = getTodayDateString()
-    if (savedDate && savedDate !== today) {
-      posPendingOrders.value = []
-      return
-    }
-    const raw = localStorage.getItem('polyshoes_pos_pending_orders_v1')
-    posPendingOrders.value = raw ? JSON.parse(raw) : []
-  } catch {
-    posPendingOrders.value = []
-  }
-}
-
-const getPosReservedForVariant = (item) => {
-  if (!item || !Array.isArray(posPendingOrders.value)) return 0
-  let reserved = 0
-  for (const order of posPendingOrders.value) {
-    if (!Array.isArray(order.cart)) continue
-    for (const c of order.cart) {
-      if (Number(c.idCtsp) === Number(item.id)) {
-        reserved += Number(c.quantity || 0)
-      }
-    }
-  }
-  return reserved
-}
 
 const getAvailableVariantStock = (item) => {
-  const base = Number(item?.stock ?? item?.soLuong ?? 0)
-  return Math.max(0, base - getPosReservedForVariant(item))
+  return Math.max(0, Number(item?.stock ?? item?.soLuong ?? 0))
+}
+
+let lastFocusRefreshAt = 0
+const handleWindowFocus = () => {
+  if (isEditModalOpen.value || isAddModalOpen.value || isQuickAddModalOpen.value) return
+  const now = Date.now()
+  if (now - lastFocusRefreshAt < 1500) return
+  lastFocusRefreshAt = now
+  fetchVariants(false)
 }
 
 const handlePosStorageSync = (e) => {
-  if (!e || !e.key || e.key === 'polyshoes_pos_pending_orders_v1' || e.key === 'polyshoes_pos_sync_signal') {
-    loadPosPendingOrders()
-    if (e?.key === 'polyshoes_pos_sync_signal') {
-      fetchVariants(false)
-    }
+  if (e?.key === 'polyshoes_pos_sync_signal') {
+    fetchVariants(false)
   }
 }
 const isAllSelected = computed({
@@ -1179,7 +1146,9 @@ const openEditModal = (item) => {
   }
   editForm.idKichCo = foundSizeId || ''
 
-  editForm.stock = item.stock !== undefined && item.stock !== null ? Number(item.stock) : 10
+  editForm.stock = item.dbStock !== undefined && item.dbStock !== null
+    ? Number(item.dbStock)
+    : (item.stock !== undefined && item.stock !== null ? Number(item.stock) : 10)
   editForm.price = item.price !== undefined && item.price !== null ? Number(item.price) : 1000000
   editForm.trangThai = item.trangThai !== false
 
@@ -1290,15 +1259,14 @@ const resetFilters = () => {
 }
 
 onMounted(() => {
-  loadPosPendingOrders()
   window.addEventListener('storage', handlePosStorageSync)
-  window.addEventListener('focus', loadPosPendingOrders)
+  window.addEventListener('focus', handleWindowFocus)
   fetchFilterOptions()
 })
 
 onUnmounted(() => {
   window.removeEventListener('storage', handlePosStorageSync)
-  window.removeEventListener('focus', loadPosPendingOrders)
+  window.removeEventListener('focus', handleWindowFocus)
   if (debounceTimer) clearTimeout(debounceTimer)
   if (currentAbortController) currentAbortController.abort()
 })

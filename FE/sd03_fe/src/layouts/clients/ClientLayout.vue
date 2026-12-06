@@ -2,7 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { cartCount, fetchCart, resetCartLocal } from "@/pages/clients/store";
-import { getUser, dangXuat } from "@/utils/auth";
+import { getUser, dangXuat, isKhachHangDangNhap } from "@/utils/auth";
 import "@/pages/clients/css/style.css";
 
 const route = useRoute();
@@ -22,9 +22,9 @@ const handleNavSearch = () => {
 
 const user = ref(getUser());
 const syncUser = () => {
-  user.value = getUser();
+  user.value = isKhachHangDangNhap() ? getUser() : null;
 };
-const isLoggedIn = computed(() => !!user.value);
+const isLoggedIn = computed(() => isKhachHangDangNhap() && !!user.value);
 
 const userName = computed(() => {
   if (!user.value) return "TÀI KHOẢN";
@@ -89,28 +89,6 @@ const handleLogout = () => {
 
 <template>
   <div class="client-root">
-    <!-- Top Announcement Bar (Matching Screenshot) -->
-    <div
-      class="client-top-bar py-1 px-3 text-white small"
-      style="background-color: #d32f2f"
-    >
-      <div class="container d-flex justify-content-between align-items-center">
-        <span class="d-none d-md-inline text-white">
-          <i class="bi bi-truck me-1"></i> Miễn phí vận chuyển cho đơn từ
-          500.000đ
-        </span>
-        <span class="mx-auto mx-md-0 fw-semibold text-white">
-          ⚡ Ưu đãi mùa hè: Nhập
-          <strong class="text-warning">POLY2026</strong> giảm ngay 10%
-        </span>
-        <div class="d-none d-md-flex align-items-center gap-3 text-white">
-          <a href="tel:19001234" class="text-white text-decoration-none">
-            <i class="bi bi-telephone me-1"></i> Hotline: 1900 1234
-          </a>
-        </div>
-      </div>
-    </div>
-
     <!-- Header -->
     <header class="client-header">
       <nav class="navbar navbar-expand-lg container">

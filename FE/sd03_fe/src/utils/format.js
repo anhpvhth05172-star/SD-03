@@ -63,18 +63,34 @@ export const avatarColor = (id) => AVATAR_COLORS[Math.abs(Number(id) || 0) % AVA
 
 export const payStatusOf = (target, optionalInvoice = null) => {
   const invoice = (typeof target === 'object' && target !== null) ? target : optionalInvoice
+  if (invoice?.trangThaiThanhToan) return invoice.trangThaiThanhToan
+
   const trangThai = (typeof target === 'object' && target !== null) ? target.trangThai : target
 
-  if (trangThai === 'Đã hoàn tiền') return 'Đã hoàn tiền'
-  if (trangThai === 'Đã hoàn thành' || trangThai === 'Đã giao hàng') return 'Đã thanh toán'
-  if (trangThai === 'Đã hủy') return 'Chưa thanh toán'
+  if (trangThai === 'Đã hoàn tiền' || trangThai === 'DA_HOAN_TIEN') return 'Đã hoàn tiền'
+  if (
+    trangThai === 'Đã thanh toán' ||
+    trangThai === 'DA_THANH_TOAN' ||
+    trangThai === 'Đã hoàn thành' ||
+    trangThai === 'DA_HOAN_THANH' ||
+    trangThai === 'Đã giao hàng' ||
+    trangThai === 'DA_GIAO_HANG' ||
+    trangThai === 'Chờ hoàn tiền' ||
+    trangThai === 'CHO_HOAN_TIEN'
+  ) {
+    return 'Đã thanh toán'
+  }
+  if (trangThai === 'Chờ thanh toán' || trangThai === 'CHO_THANH_TOAN') return 'Chưa thanh toán'
 
   if (invoice) {
     const loaiDon = String(invoice.loaiDon || invoice.maLoaiDon || '').toUpperCase()
     const isPos = loaiDon.includes('TẠI QUẦY') || loaiDon.includes('TAI_QUAY')
 
-    // 1. Đơn bán tại quầy (kể cả có giao hàng): Khách luôn thanh toán tại quầy trước khi tạo hóa đơn
+    // 1. Đơn bán tại quầy: chỉ Chờ xác nhận (đơn chờ tại quầy) là chưa thanh toán; đơn đã thanh toán giữ nguyên trạng thái kể cả khi hủy
     if (isPos) {
+      if (trangThai === 'Chờ xác nhận' || trangThai === 'CHO_XAC_NHAN') {
+        return 'Chưa thanh toán'
+      }
       return 'Đã thanh toán'
     }
 
@@ -88,9 +104,19 @@ export const payStatusOf = (target, optionalInvoice = null) => {
     const isCod = pttt.includes('COD') || pttt.includes('KHI NHẬN HÀNG') || maPttt.includes('COD') || idPttt === 11 || idPttt === 1
 
     if ((isVnPay || isChuyenKhoan) && !isCod) {
-      if (trangThai !== 'Chờ thanh toán' && trangThai !== 'CHO_THANH_TOAN') {
-        return 'Đã thanh toán'
+      if (trangThai === 'Đã hủy' || trangThai === 'DA_HUY') {
+        const ls = Array.isArray(invoice.lichSu) ? invoice.lichSu : []
+        const huyChuaThanhToan =
+          ls.length > 0 &&
+          ls.some((x) => x.maTrangThaiSau === 'CHO_THANH_TOAN' || x.trangThaiSau === 'Chờ thanh toán' || x.trangThai === 'CHO_THANH_TOAN') &&
+          !ls.some((x) =>
+            ['DA_THANH_TOAN', 'Đã thanh toán', 'CHO_XAC_NHAN', 'Chờ xác nhận', 'DA_XAC_NHAN', 'Đã xác nhận', 'CHO_GIAO_HANG', 'DANG_GIAO_HANG', 'DA_HOAN_THANH', 'CHO_HOAN_TIEN'].includes(
+              x.maTrangThaiSau || x.trangThaiSau || x.trangThai,
+            ),
+          )
+        return huyChuaThanhToan ? 'Chưa thanh toán' : 'Đã thanh toán'
       }
+      return 'Đã thanh toán'
     }
   }
 

@@ -96,6 +96,22 @@ public class FormDataResponse {
         BigDecimal giaBan,
         Integer soLuong,
         Boolean trangThai,
-        Boolean trangThaiSanPham
-    ) {}
+        Boolean trangThaiSanPham,
+        BigDecimal giaSauGiam,
+        BigDecimal phanTramGiam
+    ) {
+        public SanPhamChiTietOption(
+            Long id,
+            String ma,
+            String tenSanPham,
+            String tenKichCo,
+            String tenMau,
+            BigDecimal giaBan,
+            Integer soLuong,
+            Boolean trangThai,
+            Boolean trangThaiSanPham
+        ) {
+            this(id, ma, tenSanPham, tenKichCo, tenMau, giaBan, soLuong, trangThai, trangThaiSanPham, giaBan, null);
+        }
+    }
 }

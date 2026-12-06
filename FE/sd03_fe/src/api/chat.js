@@ -9,6 +9,16 @@ const headersAnDanh = () => ({ 'X-Ma-An-Danh': getMaAnDanh() })
 export const layHoiThoaiKhach = () =>
   http.post('/chat/khach/hoi-thoai', null, { headers: headersAnDanh() }).then((r) => r.data)
 
+export const layHoiThoaiKhachHienTai = () =>
+  http
+    .get('/chat/khach/hoi-thoai/hien-tai', { headers: headersAnDanh() })
+    .then((r) => (r.status === 204 ? null : r.data || null))
+
+export const layChiTietHoiThoaiKhach = (idHoiThoai) =>
+  http
+    .get(`/chat/khach/hoi-thoai/${idHoiThoai}`, { headers: headersAnDanh() })
+    .then((r) => r.data)
+
 export const guiTinKhach = (idHoiThoai, noiDung) =>
   http
     .post(`/chat/khach/hoi-thoai/${idHoiThoai}/tin-nhan`, { noiDung }, { headers: headersAnDanh() })
@@ -25,6 +35,15 @@ export const layTinKhach = (idHoiThoai, tuId) =>
 export const danhDaDocKhach = (idHoiThoai) =>
   http
     .put(`/chat/khach/hoi-thoai/${idHoiThoai}/da-doc`, null, { headers: headersAnDanh() })
+    .then((r) => r.data)
+
+export const danhGiaHoiThoaiKhach = (idHoiThoai, soSao, nhanXet) =>
+  http
+    .post(
+      `/chat/khach/hoi-thoai/${idHoiThoai}/danh-gia`,
+      { soSao, nhanXet },
+      { headers: headersAnDanh() },
+    )
     .then((r) => r.data)
 
 export const lienKetSauDangNhap = (maAnDanh) =>
@@ -48,6 +67,9 @@ export const layTinAI = (idHoiThoai, tuId) =>
     })
     .then((r) => r.data)
 
+export const xoaLichSuAI = () =>
+  http.delete('/chat/ai/lich-su', { headers: headersAnDanh() }).then((r) => r.data)
+
 // ---- Nhân viên ----
 
 export const dsHoiThoaiNhanVien = () => http.get('/chat/nhan-vien/hoi-thoai').then((r) => r.data)
@@ -66,3 +88,6 @@ export const dongHoiThoai = (idHoiThoai) =>
 
 export const tiepNhanHoiThoai = (idHoiThoai) =>
   http.post(`/chat/nhan-vien/hoi-thoai/${idHoiThoai}/tiep-nhan`).then((r) => r.data)
+
+export const danhDauDaXuLyDanhGia = (idHoiThoai) =>
+  http.put(`/chat/nhan-vien/hoi-thoai/${idHoiThoai}/da-xu-ly`).then((r) => r.data)

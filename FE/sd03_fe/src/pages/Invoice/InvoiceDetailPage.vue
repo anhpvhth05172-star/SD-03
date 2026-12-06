@@ -7,6 +7,7 @@ import { getCustomer } from '@/api/customer'
 import { formatDateTime, formatVnd, payStatusOf } from '@/utils/format'
 import {
   TRANG_THAI_ONLINE,
+  TRANG_THAI_ONLINE_PREPAID,
   TRANG_THAI_POS_GIAO_HANG,
   TRANG_THAI_POS,
   TRANG_THAI_GIAO_THAT_BAI,
@@ -50,6 +51,8 @@ const historyList = ref([])
 const lichSuKetThuc = ref([])
 
 const TRANG_THAI_CODE = {
+  'Chờ thanh toán': 'CHO_THANH_TOAN',
+  'Đã thanh toán': 'DA_THANH_TOAN',
   'Chờ xác nhận': 'CHO_XAC_NHAN',
   'Đã xác nhận': 'DA_XAC_NHAN',
   'Chờ giao hàng': 'CHO_GIAO_HANG',
@@ -93,17 +96,30 @@ const genQr = async () => {
   }
 }
 
+const hasPrepaidHistory = computed(() => {
+  const curCode = data.value?.maTrangThai || TRANG_THAI_CODE[data.value?.trangThai]
+  if (curCode === 'CHO_THANH_TOAN' || curCode === 'DA_THANH_TOAN') return true
+  const ls = data.value?.lichSu || lichSuKetThuc.value || []
+  return ls.some((h) => {
+    const c = h.maTrangThaiSau || h.trangThaiSau || h.trangThai
+    return c === 'CHO_THANH_TOAN' || c === 'Chờ thanh toán' || c === 'DA_THANH_TOAN' || c === 'Đã thanh toán'
+  })
+})
+
 const stepsList = computed(() => {
   if (!data.value) return TRANG_THAI_ONLINE
   if (data.value.trangThai === 'Giao hàng thất bại') return TRANG_THAI_GIAO_THAT_BAI
-  const meta = loaiDonMeta(data.value)
+  const meta = loaiDonInfo.value
   if (meta.code === 'TAI_QUAY_GIAO_HANG') {
     if (data.value.trangThai === 'Chờ xác nhận') {
       return TRANG_THAI_ONLINE
     }
     return TRANG_THAI_POS_GIAO_HANG
   }
-  return coGiaoHang(data.value) ? TRANG_THAI_ONLINE : TRANG_THAI_POS
+  if (coGiaoHang(data.value)) {
+    return hasPrepaidHistory.value ? TRANG_THAI_ONLINE_PREPAID : TRANG_THAI_ONLINE
+  }
+  return TRANG_THAI_POS
 })
 
 const loaiDonInfo = computed(() => loaiDonMeta(data.value))
@@ -123,15 +139,25 @@ const trangThaiTruocKetThuc = computed(() => {
 const visibleSteps = computed(() => {
   const list = stepsList.value
   if (!data.value) return list
-  const cur = list.indexOf(data.value.trangThai)
+  const curStatus = data.value.trangThai
+  if ((curStatus === 'Đã thanh toán' || curStatus === 'Đã giao hàng') && !list.includes(curStatus)) {
+    const idx = curStatus === 'Đã thanh toán'
+      ? Math.max(0, list.indexOf('Chờ xác nhận'))
+      : Math.max(0, list.indexOf('Đã hoàn thành'))
+    const merged = [...list]
+    merged.splice(idx, 0, curStatus)
+    const mergedCur = merged.indexOf(curStatus)
+    return merged.slice(0, Math.min(mergedCur + 2, merged.length))
+  }
+  const cur = list.indexOf(curStatus)
   if (cur >= 0) return list.slice(0, Math.min(cur + 2, list.length))
-  if (TRANG_THAI_KET_THUC.includes(data.value.trangThai)) {
+  if (TRANG_THAI_KET_THUC.includes(curStatus)) {
     const truoc = trangThaiTruocKetThuc.value
     let base
     if (truoc === 'Giao hàng thất bại') base = TRANG_THAI_GIAO_THAT_BAI
     else if (truoc && list.includes(truoc)) base = list.slice(0, list.indexOf(truoc) + 1)
     else base = list.slice(0, 1)
-    return [...base, data.value.trangThai]
+    return [...base, curStatus]
   }
   return list.slice(0, 1)
 })
@@ -143,11 +169,15 @@ const tiepTheoList = computed(() => trangThaiTiepTheoOf(data.value))
 
 const tiepTheoMenuList = computed(() => tiepTheoList.value.filter((tt) => tt !== 'Đã hủy'))
 
+const laChoThanhToan = computed(
+  () => data.value?.maTrangThai === 'CHO_THANH_TOAN' || data.value?.trangThai === 'Chờ thanh toán',
+)
+
 const laChoXacNhan = computed(() => data.value?.maTrangThai === 'CHO_XAC_NHAN')
 
 const coTheHuy = computed(() => {
   const code = data.value?.maTrangThai || TRANG_THAI_CODE[data.value?.trangThai]
-  return code === 'CHO_XAC_NHAN' && tiepTheoList.value.includes('Đã hủy')
+  return ['CHO_THANH_TOAN', 'CHO_XAC_NHAN', 'DA_THANH_TOAN'].includes(code) && tiepTheoList.value.includes('Đã hủy')
 })
 
 const laTrangThaiHienTai = (ten) => data.value?.trangThai === ten
@@ -182,8 +212,6 @@ const buocTiepTheoChinh = computed(() => {
     }
   }
   return tiepTheoList.value.find((tt) => tt !== 'Đã hủy' && tt !== 'Chờ hoàn tiền' && tt !== 'Giao hàng thất bại')
-    || tiepTheoList.value.find((tt) => tt !== 'Đã hủy')
-    || tiepTheoList.value[0]
     || null
 })
 
@@ -319,7 +347,9 @@ const huyDon = async () => {
     return
   }
   const ma = data.value.maHoaDon || `#${data.value.id}`
-  const isCod = isCodInvoice(data.value)
+  const isChuaThanhToan =
+    data.value.maTrangThai === 'CHO_THANH_TOAN' || data.value.trangThai === 'Chờ thanh toán'
+  const isCod = isCodInvoice(data.value) || isChuaThanhToan
   const confirmMsg = isCod
     ? `Hóa đơn ${ma}\nHệ thống sẽ hủy hóa đơn, hoàn trả số lượng sản phẩm vào kho và không tính doanh thu hóa đơn này.`
     : `Hóa đơn ${ma}\nSau khi hoàn tiền, hệ thống sẽ hủy hóa đơn, hoàn trả số lượng sản phẩm vào kho và không tính doanh thu hóa đơn này.`
@@ -620,15 +650,6 @@ const getLineDiscountBadge = (line) => {
   if (v?.discount && v.discount !== '-') {
     const dStr = String(v.discount).trim()
     return dStr.startsWith('-') ? dStr : `-${dStr}`
-  }
-
-  // 3. Nếu hóa đơn có áp dụng giảm giá theo % hoặc số tiền giảm trên tổng đơn
-  if (data.value?.loaiGiamGia === 'PERCENT' && Number(data.value?.giaTriGiam) > 0) {
-    return `-${Math.round(Number(data.value.giaTriGiam))}%`
-  }
-  if (Number(data.value?.tienGiam) > 0 && tienHang.value > 0) {
-    const invPct = Math.round((Number(data.value.tienGiam) / tienHang.value) * 100)
-    if (invPct > 0) return `-${invPct}%`
   }
 
   return null
@@ -1023,25 +1044,22 @@ onBeforeUnmount(() => {
                       <circle cx="12" cy="12" r="9" />
                       <path d="M15 9l-6 6M9 9l6 6" />
                     </svg>
-                    <svg v-else-if="i === 0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg v-else-if="s === 'Chờ thanh toán' || s === 'Chờ xác nhận'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="9" />
                       <path d="M12 7v5l3 2" />
                     </svg>
-                    <svg v-else-if="i === 1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg v-else-if="s === 'Đã xác nhận'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M9 11l2.5 2.5L16 8" />
                       <rect x="4" y="4" width="16" height="16" rx="3" />
                     </svg>
-                    <svg v-else-if="i === 2" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg v-else-if="s === 'Chờ giao hàng'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M3 8l9-4 9 4v8l-9 4-9-4V8z" />
                       <path d="M3 8l9 4 9-4M12 12v8" />
                     </svg>
-                    <svg v-else-if="i === 3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <svg v-else-if="s === 'Đang giao hàng'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M3 7h11v9H3zM14 10h4l3 3v3h-7" />
                       <circle cx="7" cy="18" r="2" />
                       <circle cx="17" cy="18" r="2" />
-                    </svg>
-                    <svg v-else-if="i === 4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <path d="M20 6L9 17l-5-5" />
                     </svg>
                     <svg v-else viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 16.5 7.1 18.2l.9-5.5-4-3.9L9.5 8z" />
@@ -1073,6 +1091,13 @@ onBeforeUnmount(() => {
                 </div>
 
                 <div class="status-action-btns">
+                  <span
+                    v-if="laChoThanhToan"
+                    class="inv-pill inv-pill-amber"
+                    style="padding: 8px 12px; font-size: 13px;"
+                  >
+                    Đơn hàng đang chờ khách thanh toán. Sau khi thanh toán thành công mới có thể xác nhận đơn.
+                  </span>
                   <!-- Nút chuyển bước tiếp theo chính (Action chính nổi bật) -->
                   <button
                     v-if="buocTiepTheoChinh"
@@ -1310,7 +1335,12 @@ onBeforeUnmount(() => {
                     </td>
                     <td class="num">
                       <div class="inv-total-stack">
-                        <span class="strong inv-total-now">{{ formatVnd(getLineUnitPrice(line)) }}</span>
+                        <span
+                          class="strong inv-total-now"
+                          :class="{ 'inv-total-discounted': getLineOriginalUnit(line) > getLineUnitPrice(line) && getLineUnitPrice(line) > 0 }"
+                        >
+                          {{ formatVnd(getLineUnitPrice(line)) }}
+                        </span>
                         <span
                           v-if="getLineOriginalUnit(line) > getLineUnitPrice(line) && getLineUnitPrice(line) > 0"
                           class="inv-total-was"
@@ -1321,7 +1351,12 @@ onBeforeUnmount(() => {
                     </td>
                     <td class="num">
                       <div class="inv-total-stack">
-                        <span class="strong inv-total-now">{{ formatVnd(line.thanhTien) }}</span>
+                        <span
+                          class="strong inv-total-now"
+                          :class="{ 'inv-total-discounted': getLineOriginalTotal(line) > Number(line.thanhTien || 0) }"
+                        >
+                          {{ formatVnd(line.thanhTien) }}
+                        </span>
                         <span
                           v-if="getLineOriginalTotal(line) > Number(line.thanhTien || 0)"
                           class="inv-total-was"
@@ -2811,8 +2846,16 @@ onBeforeUnmount(() => {
 }
 
 .inv-total-now {
-  color: #0f172a;
+  color: #334155;
   font-size: 13.5px;
+  font-weight: 600;
+}
+
+.inv-total-now.inv-total-discounted {
+  color: #020617;
+  font-size: 14.5px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
 }
 
 .inv-total-was {

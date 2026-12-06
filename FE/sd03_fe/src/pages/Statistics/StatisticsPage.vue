@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import http, { API_BASE } from '@/api/http'
 import { formatVnd } from '@/utils/format'
-import { exportExcel } from '@/utils/export'
+import { exportExcel, exportMultiSheetExcel } from '@/utils/export'
 import { notifySuccess, notifyWarning, notifyError } from '@/utils/notify'
 import { emailHopLe } from '@/utils/validate'
 import {
@@ -711,6 +711,93 @@ const xuatSoSanh = async () => {
   notifySuccess('Đã xuất Excel', 'Tệp Excel (.xlsx) đã được tải xuống')
 }
 
+const dangXuatExcel = ref(false)
+
+const xuatThongKeExcel = async () => {
+  if (dangXuatExcel.value) return
+  const tq = tongQuanData.value || {}
+  const ngayList = spTheoNgayList.value || []
+  const spList = sanPhamBangLoc.value || []
+  const thList = thuongHieuData.value?.danhSach || []
+  const ttSummary = orderStatusSummary.value || {}
+
+  if (!ngayList.length && !spList.length && !thList.length && !tq.soDon && !tq.doanhThu) {
+    notifyWarning('Chưa có dữ liệu thống kê để xuất Excel')
+    return
+  }
+
+  dangXuatExcel.value = true
+  try {
+    const khoangNgay = `${tuNgay.value || 'tu'}_${denNgay.value || 'den'}`
+    const thuongHieuNhan = thuongHieuChon.value || 'Tất cả thương hiệu'
+    const sheets = [
+      {
+        sheetName: 'Tổng quan',
+        headers: ['Chỉ tiêu', 'Giá trị'],
+        rows: [
+          ['Từ ngày', tuNgay.value || ''],
+          ['Đến ngày', denNgay.value || ''],
+          ['Thương hiệu lọc', thuongHieuNhan],
+          ['Doanh thu dự kiến (VNĐ)', Number(tq.doanhThuDuKien || 0)],
+          ['Doanh thu thực tế (VNĐ)', Number(tq.doanhThu || 0)],
+          ['Tiền mặt (VNĐ)', Number(tq.tienMat || 0)],
+          ['Chuyển khoản (VNĐ)', Number(tq.tienChuyenKhoan || 0)],
+          ['Tổng đơn hàng', Number(tq.soDon || 0)],
+          ['Giá trị trung bình đơn - AOV (VNĐ)', Number(tq.aov || 0)],
+          ['Sản phẩm đã bán', Number(tq.sanPhamBan || 0)],
+          ['Khách hàng mới', Number(tq.khachMoi || 0)],
+          ['Đơn hoàn thành', Number(ttSummary.hoanThanh || 0)],
+          ['Đơn đang xử lý', Number(ttSummary.dangXuLy || 0)],
+          ['Đơn đã hủy / hoàn tiền', Number(ttSummary.daHuy || 0)],
+        ],
+      },
+      {
+        sheetName: 'Theo ngày',
+        headers: ['STT', 'Ngày', 'Số đơn', 'Số lượng bán', 'Doanh thu (VNĐ)'],
+        rows: ngayList.map((d, idx) => [
+          idx + 1,
+          d.nhanNgay || d.ngay || '',
+          Number(d.soDon || 0),
+          Number(d.soLuongBan || 0),
+          Number(d.doanhThu || 0),
+        ]),
+      },
+      {
+        sheetName: 'Sản phẩm',
+        headers: ['STT', 'Mã sản phẩm', 'Tên sản phẩm', 'Thương hiệu', 'Đã bán', 'Doanh thu (VNĐ)', 'Tồn kho'],
+        rows: spList.map((sp, idx) => [
+          idx + 1,
+          sp.maSanPham || '',
+          sp.tenSanPham || '',
+          sp.tenThuongHieu || '',
+          Number(sp.daBan || 0),
+          Number(sp.doanhThu || 0),
+          Number(sp.tonKho || 0),
+        ]),
+      },
+      {
+        sheetName: 'Thương hiệu',
+        headers: ['STT', 'Thương hiệu', 'Số lượng bán', 'Doanh thu (VNĐ)', 'Tỷ lệ (%)'],
+        rows: thList.map((th, idx) => [
+          idx + 1,
+          th.ten || '',
+          Number(th.soLuong || 0),
+          Number(th.doanhThu || 0),
+          Number(th.tyLe || 0),
+        ]),
+      },
+    ]
+
+    await exportMultiSheetExcel(`thong_ke_${khoangNgay}.xlsx`, sheets)
+    notifySuccess('Đã xuất Excel', 'Báo cáo thống kê (.xlsx) đã được tải xuống')
+  } catch (e) {
+    console.error('Lỗi xuất Excel thống kê:', e)
+    notifyError('Xuất Excel thất bại', e?.message || 'Không thể tạo tệp Excel')
+  } finally {
+    dangXuatExcel.value = false
+  }
+}
+
 const moGuiMail = () => {
   emailErr.value = ''
   showEmailModal.value = true
@@ -801,6 +888,16 @@ onMounted(async () => {
         </template>
       </div>
       <div class="page-header-actions">
+        <button
+          v-if="!soSanhMode"
+          type="button"
+          class="btn-action-outline"
+          :disabled="dangXuatExcel || dangTai"
+          @click="xuatThongKeExcel"
+        >
+          <i class="bi bi-file-earmark-excel me-1"></i>
+          {{ dangXuatExcel ? 'Đang xuất...' : 'Xuất Excel' }}
+        </button>
         <button v-if="!soSanhMode" type="button" class="btn-compare-mode" @click="chuyenCheDoSoSanh">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>

@@ -51,59 +51,23 @@ const statusTabs = [
   { value: 'INACTIVE', label: 'Ngừng kinh doanh' },
 ]
 const selectedIds = ref([])
-const posPendingOrders = ref([])
-
-const getTodayDateString = () => {
-  const now = new Date()
-  const year = now.getFullYear()
-  const month = String(now.getMonth() + 1).padStart(2, '0')
-  const day = String(now.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-const loadPosPendingOrders = () => {
-  try {
-    const savedDate = localStorage.getItem('polyshoes_pos_pending_date_v1')
-    const today = getTodayDateString()
-    if (savedDate && savedDate !== today) {
-      posPendingOrders.value = []
-      return
-    }
-    const raw = localStorage.getItem('polyshoes_pos_pending_orders_v1')
-    posPendingOrders.value = raw ? JSON.parse(raw) : []
-  } catch {
-    posPendingOrders.value = []
-  }
-}
-
-const getPosReservedForProduct = (item) => {
-  if (!item || !Array.isArray(posPendingOrders.value)) return 0
-  let reserved = 0
-  for (const order of posPendingOrders.value) {
-    if (!Array.isArray(order.cart)) continue
-    for (const c of order.cart) {
-      const matchId = c.idSanPham && item.id && Number(c.idSanPham) === Number(item.id)
-      const matchCode = c.maSp && item.maSanPham && String(c.maSp).toUpperCase() === String(item.maSanPham).toUpperCase()
-      const matchName = !c.idSanPham && c.name && item.tenSanPham && String(c.name).trim() === String(item.tenSanPham).trim()
-      if (matchId || matchCode || matchName) {
-        reserved += Number(c.quantity || 0)
-      }
-    }
-  }
-  return reserved
-}
 
 const getAvailableProductStock = (item) => {
-  const base = Number(item?.soLuong ?? 0)
-  return Math.max(0, base - getPosReservedForProduct(item))
+  return Math.max(0, Number(item?.soLuong ?? 0))
+}
+
+let lastFocusRefreshAt = 0
+const handleWindowFocus = () => {
+  if (isEditModalOpen.value) return
+  const now = Date.now()
+  if (now - lastFocusRefreshAt < 1500) return
+  lastFocusRefreshAt = now
+  fetchProducts()
 }
 
 const handlePosStorageSync = (e) => {
-  if (!e || !e.key || e.key === 'polyshoes_pos_pending_orders_v1' || e.key === 'polyshoes_pos_sync_signal') {
-    loadPosPendingOrders()
-    if (e?.key === 'polyshoes_pos_sync_signal') {
-      fetchProducts()
-    }
+  if (e?.key === 'polyshoes_pos_sync_signal') {
+    fetchProducts()
   }
 }
 
@@ -681,15 +645,14 @@ const generateAiContent = async (targetForm) => {
 }
 
 onMounted(() => {
-  loadPosPendingOrders()
   window.addEventListener('storage', handlePosStorageSync)
-  window.addEventListener('focus', loadPosPendingOrders)
+  window.addEventListener('focus', handleWindowFocus)
   Promise.allSettled([fetchOptions(), fetchProducts()])
 })
 
 onUnmounted(() => {
   window.removeEventListener('storage', handlePosStorageSync)
-  window.removeEventListener('focus', loadPosPendingOrders)
+  window.removeEventListener('focus', handleWindowFocus)
   if (debounceTimer) clearTimeout(debounceTimer)
   if (currentAbortController) currentAbortController.abort()
 })

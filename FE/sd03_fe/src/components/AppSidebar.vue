@@ -62,14 +62,15 @@ const menu = [
     adminOnly: true,
   },
   {
-    label: 'Quản lý lịch làm việc',
+    label: 'Lịch & Ca làm việc',
     path: '/lich-lam-viec',
     iconType: 'schedule',
     children: [
       { label: 'Lịch làm việc', path: '/lich-lam-viec' },
-      { label: 'Lịch sử giao ca', path: '/ca' },
+      { label: 'Quản lý ca làm việc', path: '/lich-ca-lam' },
     ],
   },
+  { label: 'Lịch sử làm việc', path: '/ca', iconType: 'shift' },
   {
     label: 'Quản lý giảm giá',
     path: '/admin/phieu-giam-gia',
@@ -126,6 +127,19 @@ const toggle = (item) => {
   openState.value = { ...openState.value, [item.path]: !(openState.value[item.path] ?? auto) }
 }
 
+const onNavItemClick = (item) => {
+  if (item?.path === '/admin/ban-hang') {
+    try {
+      const win = window.open(
+        '/man-hinh-khach',
+        'PolyShoesCustomerDisplay',
+        'width=1280,height=800,menubar=no,toolbar=no,location=no,status=no',
+      )
+      if (win && typeof win.focus === 'function') win.focus()
+    } catch {}
+  }
+}
+
 const visibleMenu = computed(() =>
   menu
     .filter((item) => !item.adminOnly || laAdmin())
@@ -151,7 +165,7 @@ const visibleMenu = computed(() =>
       <div class="menu-list">
         <template v-for="item in visibleMenu" :key="item.path">
           <router-link v-if="!item.children" :to="item.path" class="nav-item-btn"
-            :class="{ 'is-active': isParentActive(item) }">
+            :class="{ 'is-active': isParentActive(item) }" @click="onNavItemClick(item)">
             <div class="nav-icon-box">
               <svg v-if="item.iconType === 'chart'" width="18" height="18" viewBox="0 0 24 24" fill="none"
                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -208,6 +222,11 @@ const visibleMenu = computed(() =>
                   <circle cx="9" cy="21" r="1" />
                   <circle cx="20" cy="21" r="1" />
                   <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+                </svg>
+                <svg v-else-if="item.iconType === 'shift'" width="18" height="18" viewBox="0 0 24 24" fill="none"
+                  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <polyline points="12 6 12 12 16 14" />
                 </svg>
             </div>
             <span class="nav-text">{{ item.label }}</span>

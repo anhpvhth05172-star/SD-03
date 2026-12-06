@@ -73,10 +73,16 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
 
     private final GiaService giaService;
 
-
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.datn.service.PosStockHoldService posStockHoldService;
 
     @Override
     public Page<SanPhamChiTietResponse> getAll(int page, int size, String search, Long idSanPham, Long idMauSac, Long idKichCo, Boolean trangThai) {
+        return getAll(page, size, search, idSanPham, idMauSac, idKichCo, trangThai, null);
+    }
+
+    @Override
+    public Page<SanPhamChiTietResponse> getAll(int page, int size, String search, Long idSanPham, Long idMauSac, Long idKichCo, Boolean trangThai, String excludePosClientId) {
         long t0 = System.currentTimeMillis();
         Pageable pageable = PageRequest.of(page, size, Sort.by(Sort.Direction.DESC, "id"));
 
@@ -97,9 +103,13 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
                 : hinhAnhCacheService.getImagesBySanPhamIdIn(spIds);
         long t4 = System.currentTimeMillis();
 
+        Map<Long, Integer> heldMap = posStockHoldService != null
+                ? posStockHoldService.getAllHeldQtyMap(excludePosClientId)
+                : Collections.emptyMap();
+
         Page<SanPhamChiTietResponse> response = result.map(spct -> {
             Long spId = spct.getSanPham() != null ? spct.getSanPham().getId() : null;
-            return mapToResponse(spct, giaMap.get(spct.getId()), imagesMap.get(spId));
+            return mapToResponse(spct, giaMap.get(spct.getId()), imagesMap.get(spId), heldMap.getOrDefault(spct.getId(), 0));
         });
         long t5 = System.currentTimeMillis();
 
@@ -109,38 +119,41 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
         return response;
     }
 
-
-
     @Override
-
     public List<SanPhamChiTietResponse> getBySanPhamId(Long idSanPham) {
-
-        List<SanPhamChiTiet> list = sanPhamChiTietRepository.findBySanPhamId(idSanPham);
-
-        Map<Long, GiaKhuyenMai> giaMap = giaService.tinhGia(list);
-
-        List<HinhAnhSanPham> images = idSanPham != null ? hinhAnhCacheService.getImagesBySanPhamId(idSanPham) : Collections.emptyList();
-
-        return list.stream()
-
-                .map(spct -> mapToResponse(spct, giaMap.get(spct.getId()), images))
-
-                .collect(Collectors.toList());
-
+        return getBySanPhamId(idSanPham, null);
     }
 
-
+    @Override
+    public List<SanPhamChiTietResponse> getBySanPhamId(Long idSanPham, String excludePosClientId) {
+        List<SanPhamChiTiet> list = sanPhamChiTietRepository.findBySanPhamId(idSanPham);
+        Map<Long, GiaKhuyenMai> giaMap = giaService.tinhGia(list);
+        List<HinhAnhSanPham> images = idSanPham != null ? hinhAnhCacheService.getImagesBySanPhamId(idSanPham) : Collections.emptyList();
+        Map<Long, Integer> heldMap = posStockHoldService != null
+                ? posStockHoldService.getAllHeldQtyMap(excludePosClientId)
+                : Collections.emptyMap();
+        return list.stream()
+                .map(spct -> mapToResponse(spct, giaMap.get(spct.getId()), images, heldMap.getOrDefault(spct.getId(), 0)))
+                .collect(Collectors.toList());
+    }
 
     @Override
-
     public SanPhamChiTietResponse getById(Long id) {
+        return getById(id, null);
+    }
 
+    @Override
+    public SanPhamChiTietResponse getById(Long id, String excludePosClientId) {
         SanPhamChiTiet item = sanPhamChiTietRepository.findById(id)
-
                 .orElseThrow(() -> new RuntimeException("Không tìm thấy biến thể với ID: " + id));
-
-        return mapToResponse(item);
-
+        Map<Long, GiaKhuyenMai> giaMap = giaService.tinhGia(List.of(item));
+        List<HinhAnhSanPham> images = (item.getSanPham() != null && item.getSanPham().getId() != null)
+                ? hinhAnhCacheService.getImagesBySanPhamId(item.getSanPham().getId())
+                : null;
+        int heldQty = posStockHoldService != null
+                ? posStockHoldService.getHeldQtyExcludingClient(item.getId(), excludePosClientId)
+                : 0;
+        return mapToResponse(item, giaMap.get(item.getId()), images, heldQty);
     }
 
 
@@ -613,6 +626,13 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
 
 
     private SanPhamChiTietResponse mapToResponse(SanPhamChiTiet spct, GiaKhuyenMai gkm, List<HinhAnhSanPham> images) {
+        int heldQty = (spct != null && spct.getId() != null && posStockHoldService != null)
+                ? posStockHoldService.getHeldQty(spct.getId())
+                : 0;
+        return mapToResponse(spct, gkm, images, heldQty);
+    }
+
+    private SanPhamChiTietResponse mapToResponse(SanPhamChiTiet spct, GiaKhuyenMai gkm, List<HinhAnhSanPham> images, int heldQty) {
 
         String colorHex = "#64748b";
 
@@ -688,7 +708,8 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
 
 
 
-        int stockVal = spct.getSoLuong() != null ? spct.getSoLuong() : 0;
+        int rawStock = spct.getSoLuong() != null ? spct.getSoLuong() : 0;
+        int stockVal = Math.max(0, rawStock - Math.max(0, heldQty));
 
         String trangThaiTonKho;
 
@@ -757,6 +778,8 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
                 .size(sizeName)
 
                 .stock(stockVal)
+
+                .dbStock(rawStock)
 
                 .price(spct.getGiaBan())
 

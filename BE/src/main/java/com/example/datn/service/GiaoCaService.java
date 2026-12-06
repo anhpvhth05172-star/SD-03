@@ -59,7 +59,7 @@ public class GiaoCaService {
     @Transactional
     public CaLamViecDto moCa(com.example.datn.dto.MoCaRequest request) {
         if (laAdmin()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản Admin không thực hiện mở ca làm việc");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Tài khoản Admin không thực hiện mở ca bán hàng");
         }
         Long idNhanVien = idNhanVienHienTai();
         Long tienDauCa = request != null ? request.getTienDauCa() : null;
@@ -70,7 +70,7 @@ public class GiaoCaService {
             throw bad("TIEN_DAU_CA", "Tiền đầu ca không được âm");
         }
         if (caLamViecRepository.findFirstByTrangThaiAndDaXoaFalse(TRANG_THAI_DANG_MO).isPresent()) {
-            throw bad("CA_DA_MO", "Hệ thống đã có ca làm việc đang mở. Vui lòng kết ca trước đó!");
+            throw bad("CA_DA_MO", "Hệ thống đã có ca bán hàng đang mở. Vui lòng kết ca trước đó!");
         }
         NhanVien nhanVien = nhanVienRepository.findById(idNhanVien)
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập"));
@@ -223,7 +223,7 @@ public class GiaoCaService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "CA_DANG_KET");
         }
         CaLamViec daKet = caLamViecRepository.findByIdAndDaXoaFalse(id)
-            .orElseThrow(() -> bad("CA_KHONG_TON_TAI", "Không tìm thấy ca làm việc"));
+            .orElseThrow(() -> bad("CA_KHONG_TON_TAI", "Không tìm thấy ca bán hàng"));
         daKet.setTienChi(tienChiDec);
         Map<String, Object> snapshot = new java.util.LinkedHashMap<>();
         snapshot.put("id", daKet.getId());
@@ -339,7 +339,7 @@ public class GiaoCaService {
 
     private CaLamViec timVaKiemQuyen(Long id) {
         return caLamViecRepository.findByIdAndDaXoaFalse(id)
-            .orElseThrow(() -> bad("CA_KHONG_TON_TAI", "Không tìm thấy ca làm việc"));
+            .orElseThrow(() -> bad("CA_KHONG_TON_TAI", "Không tìm thấy ca bán hàng"));
     }
 
     private void kiemTraHoaDonDangXuLy(Long idCa) {
@@ -484,7 +484,8 @@ public class GiaoCaService {
     public static boolean trongThoiGianNhanCa(LocalTime gioHienTai, LocalTime batDau, LocalTime ketThuc) {
         if (batDau == null || ketThuc == null || batDau.equals(ketThuc)) return false;
         LocalTime bdChoPhep = batDau.minusMinutes(30);
-        if (!bdChoPhep.isAfter(ketThuc)) {
+        boolean quaDem = batDau.isAfter(ketThuc) || bdChoPhep.isAfter(batDau);
+        if (!quaDem) {
             // Ca trong ngày (ví dụ 08:00 - 15:00 -> nhận ca từ 07:30 đến 15:00)
             return !gioHienTai.isBefore(bdChoPhep) && gioHienTai.isBefore(ketThuc);
         } else {

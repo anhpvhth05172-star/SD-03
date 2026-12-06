@@ -1,13 +1,4 @@
 <script setup>
-const stats = [
-  { val: "50.000+", label: "Khách hàng hài lòng", icon: "bi-emoji-smile" },
-  { val: "100%", label: "Sneaker chính hãng", icon: "bi-patch-check" },
-  { val: "5", label: "Showroom toàn quốc", icon: "bi-shop" },
-  { val: "7 ngày", label: "Đổi size miễn phí", icon: "bi-arrow-repeat" },
-];
-
-
-
 const stores = [
   {
     name: "Showroom Trịnh Văn Bô",
@@ -78,19 +69,6 @@ const mapLink = (address) =>
         </div>
       </div>
     </section>
-
-    <!-- ================= SỐ LIỆU ================= -->
-    <section class="ps-card ab-stats mb-5">
-      <div v-for="s in stats" :key="s.label" class="ab-stat">
-        <div class="ab-stat-ico"><i :class="'bi ' + s.icon"></i></div>
-        <div>
-          <div class="ab-stat-val">{{ s.val }}</div>
-          <div class="ab-stat-label">{{ s.label }}</div>
-        </div>
-      </div>
-    </section>
-
-
 
     <!-- ================= CÂU CHUYỆN ================= -->
     <section class="ps-card ab-story mb-5">
@@ -289,44 +267,6 @@ const mapLink = (address) =>
   border-color: rgba(255, 255, 255, 0.6);
 }
 
-/* ---------- Số liệu ---------- */
-.ab-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 0.5rem 0;
-  border-radius: 16px;
-}
-.ab-stat {
-  display: flex;
-  align-items: center;
-  gap: 0.85rem;
-  padding: 1.1rem 1.5rem;
-}
-.ab-stat + .ab-stat {
-  border-left: 1px solid #eee;
-}
-.ab-stat-ico {
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  font-size: 1.25rem;
-  color: var(--ab-red);
-  background: var(--ab-red-soft);
-  border-radius: 12px;
-}
-.ab-stat-val {
-  font-size: 1.35rem;
-  font-weight: 800;
-  line-height: 1.15;
-  color: #111;
-}
-.ab-stat-label {
-  font-size: 0.8rem;
-  color: #6b7280;
-}
-
 /* ---------- Giá trị cốt lõi ---------- */
 .ab-value {
   padding: 1.4rem;
@@ -412,15 +352,6 @@ const mapLink = (address) =>
     right: -30%;
     opacity: 0.5;
   }
-  .ab-stats {
-    grid-template-columns: repeat(2, 1fr);
-  }
-  .ab-stat:nth-child(3) {
-    border-left: 0;
-  }
-  .ab-stat:nth-child(n + 3) {
-    border-top: 1px solid #eee;
-  }
 }
 @media (max-width: 575.98px) {
   .ab-hero-shape span {
@@ -428,18 +359,6 @@ const mapLink = (address) =>
   }
   .ab-story {
     padding: 1.25rem;
-  }
-  .ab-stat {
-    padding: 0.9rem 1rem;
-    gap: 0.6rem;
-  }
-  .ab-stat-ico {
-    width: 38px;
-    height: 38px;
-    font-size: 1.05rem;
-  }
-  .ab-stat-val {
-    font-size: 1.1rem;
   }
 }
 </style>

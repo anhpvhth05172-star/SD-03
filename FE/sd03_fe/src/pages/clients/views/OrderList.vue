@@ -42,7 +42,7 @@ const HD = {
   customerId: (h) => h.idKhachHang ?? h.khachHang?.id ?? h.khachHangId,
   code: (h) => h.maHoaDon ?? h.ma ?? h.id,
   date: (h) => h.ngayTao ?? h.ngayDat ?? h.createdAt,
-  status: (h) => String(h.trangThai ?? "").toUpperCase(),
+  status: (h) => String(h.maTrangThai ?? h.trangThai ?? "").toUpperCase(),
   name: (h) => h.tenKhachHang ?? h.khachHang?.tenKhachHang ?? "",
   phone: (h) =>
     h.soDienThoaiKhachHang ?? h.soDienThoai ?? h.khachHang?.soDienThoai ?? "",
@@ -52,7 +52,7 @@ const HD = {
   payName: (h) => h.tenPhuongThucThanhToan ?? h.phuongThucThanhToan?.ten ?? "",
   ship: (h) => Number(h.phiVanChuyen ?? 0),
   discount: (h) => Number(h.tienGiam ?? h.giamGia ?? h.soTienGiam ?? 0),
-  total: (h) => Number(h.tongTien ?? h.tongTienSauGiam ?? h.thanhTien ?? 0),
+  total: (h) => Number(h.tienSauGiamGia ?? h.tongTienSauGiam ?? h.tongTien ?? h.thanhTien ?? 0),
   items: (h) => h.chiTiet ?? h.danhSachChiTiet ?? h.hoaDonChiTiets ?? [],
 };
 const HDI = {
@@ -74,6 +74,10 @@ const STATUS = {
   CHO_THANH_TOAN: {
     label: "Chờ thanh toán",
     cls: "bg-warning-subtle text-warning-emphasis",
+  },
+  DA_THANH_TOAN: {
+    label: "Đã thanh toán",
+    cls: "bg-success-subtle text-success",
   },
   CHO_XAC_NHAN: {
     label: "Chờ xác nhận",
@@ -140,8 +144,8 @@ function normalize(h) {
     subtotal,
     ship,
     discount,
-    // Ưu tiên tổng tiền do BE tính; không có thì tự cộng
-    total: HD.total(h) || subtotal + ship - discount,
+    // Ưu tiên tổng thanh toán sau giảm giá do BE tính; không có thì tự cộng
+    total: h.tienSauGiamGia != null ? Number(h.tienSauGiamGia) : Math.max(0, subtotal + ship - discount),
   };
 }
 

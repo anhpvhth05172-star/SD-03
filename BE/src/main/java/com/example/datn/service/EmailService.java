@@ -329,6 +329,8 @@ public class EmailService {
                 subject = "[PolyShoes] Đơn hàng #" + maDon + " đã đóng gói, chờ bên vận chuyển tiếp nhận";
             } else if (ttLower.contains("đã giao") || ttLower.contains("hoàn thành") || ttLower.contains("da_hoan_thanh")) {
                 subject = "[PolyShoes] Giao hàng thành công đơn hàng #" + maDon;
+            } else if (ttLower.contains("đã thanh toán") || ttLower.contains("da_thanh_toan")) {
+                subject = "[PolyShoes] Thanh toán thành công! Đơn hàng #" + maDon + " đang chờ xác nhận";
             } else if (ttLower.contains("chờ xác nhận") || ttLower.contains("cho_xac_nhan")) {
                 subject = laGiaoHang
                     ? "[PolyShoes] Đặt hàng thành công! Đơn hàng #" + maDon + " đang chờ xác nhận"

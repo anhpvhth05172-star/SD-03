@@ -51,6 +51,11 @@ export const dangXuat = () => {
   localStorage.removeItem('ps_cart_applied_voucher')
   localStorage.removeItem('ps_applied_voucher')
   try {
+    sessionStorage.removeItem('ps_checkout_draft_v1')
+    sessionStorage.removeItem('ps_selected_voucher_code')
+    sessionStorage.removeItem('ps_buy_now_item')
+  } catch {}
+  try {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('auth:logout'))
     }

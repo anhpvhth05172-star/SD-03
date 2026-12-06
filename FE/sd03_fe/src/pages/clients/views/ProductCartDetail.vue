@@ -28,6 +28,20 @@ onMounted(async () => {
       const rawData = await res.json();
       const data = Array.isArray(rawData) ? rawData[0] : rawData;
       if (!data) return;
+      const lineItems = (data.chiTiet || []).map(c => ({
+        id: c.id,
+        name: c.tenSanPham,
+        brand: "",
+        size: c.tenKichCo,
+        qty: c.soLuong,
+        price: c.donGia,
+        thanhTien: c.thanhTien,
+        emoji: "👟"
+      }));
+      const computedSubtotal = lineItems.reduce(
+        (s, c) => s + Number(c.thanhTien ?? (Number(c.price || 0) * Number(c.qty || 0))),
+        0,
+      );
       order.value = {
         id: data.maHoaDon || data.id,
         date: data.ngayTao || "—",
@@ -38,19 +52,11 @@ onMounted(async () => {
           note: data.ghiChu || "",
           pay: data.tenPhuongThucThanhToan || (data.idPhuongThucThanhToan === 4 ? "vnpay" : "cod"),
         },
-        items: (data.chiTiet || []).map(c => ({
-          id: c.id,
-          name: c.tenSanPham,
-          brand: "",
-          size: c.tenKichCo,
-          qty: c.soLuong,
-          price: c.donGia,
-          emoji: "👟"
-        })),
-        subtotal: data.tongTien || 0,
+        items: lineItems,
+        subtotal: computedSubtotal > 0 ? computedSubtotal : Math.max(0, Number(data.tongTien || 0) - Number(data.phiVanChuyen || 0)),
         ship: data.phiVanChuyen || 0,
         discount: data.tienGiam || 0,
-        total: data.tienSauGiamGia || data.tongTien || 0,
+        total: data.tienSauGiamGia != null ? Number(data.tienSauGiamGia) : Number(data.tongTien || 0),
       };
     }
   } catch (err) {
@@ -83,7 +89,7 @@ onMounted(async () => {
           <h5 class="mb-3">Danh sách sản phẩm</h5>
           <div
             v-for="(i, idx) in order.items"
-            :key="i.id + '-' + i.size"
+            :key="`${i.id ?? idx}-${i.size}-${i.price}`"
             class="d-flex align-items-center gap-3 py-3"
             :class="{ 'border-top': idx }"
           >
@@ -137,11 +143,16 @@ onMounted(async () => {
 
           <div class="d-flex justify-content-between mb-2">
             <span class="text-muted-ps">Tạm tính</span>
-            <span>{{ money(order.total) }}</span>
+            <span>{{ money(order.subtotal ?? order.total) }}</span>
+          </div>
+          <div v-if="Number(order.discount) > 0" class="d-flex justify-content-between mb-2 text-success">
+            <span>Giảm giá</span>
+            <span>−{{ money(order.discount) }}</span>
           </div>
           <div class="d-flex justify-content-between mb-3">
             <span class="text-muted-ps">Phí giao hàng</span>
-            <span class="text-success">Miễn phí</span>
+            <span v-if="Number(order.ship) > 0">+{{ money(order.ship) }}</span>
+            <span v-else class="text-success">Miễn phí</span>
           </div>
           <div class="d-flex justify-content-between border-top pt-3 mb-4">
             <span class="fw-bold">Tổng thanh toán</span>

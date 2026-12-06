@@ -1,16 +1,28 @@
 <script setup>
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   layHoiThoaiKhach,
+  layHoiThoaiKhachHienTai,
+  layChiTietHoiThoaiKhach,
   guiTinKhach,
   layTinKhach,
   danhDaDocKhach,
+  danhGiaHoiThoaiKhach,
   layHoiThoaiAI,
   hoiAI,
   layTinAI,
+  xoaLichSuAI,
 } from '@/api/chat'
 import { getSanPhamById, getBienTheBySanPham } from '@/api/product'
 import { isNhanVienDangNhap, isKhachHangDangNhap } from '@/utils/auth'
+
+const AI_GREETING_MESSAGE = {
+  id: 'ai-greeting',
+  loaiNguoiGui: 'AI',
+  noiDung:
+    'Xin chào! Tôi là Trợ lý AI của PolyShoes. Tôi có thể giúp bạn tìm mẫu giày phù hợp, tư vấn chọn size hoặc gợi ý sản phẩm theo nhu cầu của bạn hôm nay!',
+}
+const STAFF_SESSION_TIMEOUT_MS = 10 * 60 * 1000
 
 const mo = ref(false)
 const cheDo = ref('ai') // 'nhan-vien' | 'ai'
@@ -19,11 +31,38 @@ const hoiThoaiAI = ref(null)
 const tinNhan = ref([])
 const noiDung = ref('')
 const dangGui = ref(false)
+const dangTaoMoi = ref(false)
 const loi = ref('')
 const danhSachRef = ref(null)
+const nowMs = ref(Date.now())
+const staffDeadlineMs = ref(0)
+const autoCloseTriggeredForId = ref(null)
+const ratingStars = ref(0)
+const ratingHover = ref(0)
+const ratingComment = ref('')
+const ratingSubmitting = ref(false)
+const ratingError = ref('')
+const STAR_LABELS = ['', 'Rất tệ', 'Không hài lòng', 'Bình thường', 'Hài lòng', 'Tuyệt vời']
 let timer = null
+let countdownTimer = null
 let tuId = 0
 let tuIdAI = 0
+
+const syncStaffDeadline = (ht) => {
+  if (!ht || ht.trangThai === 'DONG') {
+    staffDeadlineMs.value = 0
+    return
+  }
+  if (ht.thoiGianConLaiGiay != null && Number.isFinite(Number(ht.thoiGianConLaiGiay))) {
+    staffDeadlineMs.value = Date.now() + Math.max(0, Number(ht.thoiGianConLaiGiay)) * 1000
+    return
+  }
+  const raw = ht.ngayCapNhat || ht.ngayTao
+  const ts = raw ? new Date(raw).getTime() : NaN
+  staffDeadlineMs.value = Number.isNaN(ts)
+    ? Date.now() + STAFF_SESSION_TIMEOUT_MS
+    : ts + STAFF_SESSION_TIMEOUT_MS
+}
 
 const MD_LINK_REGEX = /\[([^\]]+)\]\(([^)]+)\)/g
 
@@ -151,8 +190,26 @@ const handleLinkClick = () => {
   window.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
+const resetAIChatSession = async ({ deleteRemote = true } = {}) => {
+  tuIdAI = 0
+  hoiThoaiAI.value = null
+  if (cheDo.value === 'ai') {
+    tinNhan.value = []
+  }
+  if (deleteRemote && isKhachHangDangNhap()) {
+    try {
+      await xoaLichSuAI()
+    } catch {
+      /* bỏ qua lỗi xóa lịch sử AI khi đóng */
+    }
+  }
+}
+
 const doiCheDo = async (mode) => {
   if (cheDo.value === mode) return
+  if (cheDo.value === 'ai') {
+    await resetAIChatSession({ deleteRemote: true })
+  }
   cheDo.value = mode
   tinNhan.value = []
   loi.value = ''
@@ -165,45 +222,49 @@ const doiCheDo = async (mode) => {
 
 const taiHoiThoai = async () => {
   if (cheDo.value === 'ai') {
-    hoiThoaiAI.value = await layHoiThoaiAI()
+    try {
+      await xoaLichSuAI()
+    } catch {
+      /* bỏ qua lỗi dọn lịch sử AI cũ */
+    }
+    const htAi = await layHoiThoaiAI()
+    if (!mo.value || cheDo.value !== 'ai') return
+    hoiThoaiAI.value = htAi
     tuIdAI = 0
-    const ds = await layTinAI(hoiThoaiAI.value.id, tuIdAI)
-    tinNhan.value = [...ds]
-    if (ds.length) tuIdAI = ds[ds.length - 1].id
+    tinNhan.value = [AI_GREETING_MESSAGE]
   } else {
-    hoiThoaiNhanVien.value = await layHoiThoaiKhach()
+    const htNv = await layHoiThoaiKhachHienTai()
+    if (!mo.value || cheDo.value !== 'nhan-vien') return
+    hoiThoaiNhanVien.value = htNv
+    syncStaffDeadline(htNv)
+    autoCloseTriggeredForId.value = null
     tuId = 0
-    const ds = await layTinKhach(hoiThoaiNhanVien.value.id, tuId)
-    tinNhan.value = [...ds]
-    if (ds.length) tuId = ds[ds.length - 1].id
-    danhDaDocKhach(hoiThoaiNhanVien.value.id).catch(() => {})
+    if (htNv?.id) {
+      const ds = await layTinKhach(htNv.id, tuId)
+      if (!mo.value || cheDo.value !== 'nhan-vien') return
+      tinNhan.value = [...ds]
+      if (ds.length) tuId = ds[ds.length - 1].id
+      danhDaDocKhach(htNv.id).catch(() => {})
+    } else {
+      tinNhan.value = []
+    }
   }
   await nextTick()
   cuonDuoi()
 }
 
 const poll = async () => {
-  if (!mo.value || dangGui.value) return
+  if (!mo.value || dangGui.value || cheDo.value === 'ai') return
   try {
-    if (cheDo.value === 'ai') {
-      if (!hoiThoaiAI.value) return
-      const ds = await layTinAI(hoiThoaiAI.value.id, tuIdAI)
-      if (ds && ds.length) {
-        const existingIds = new Set(tinNhan.value.map((t) => t.id))
-        const newMessages = ds.filter((t) => !existingIds.has(t.id))
-        if (newMessages.length) {
-          tinNhan.value = [...tinNhan.value, ...newMessages]
-          tuIdAI = ds[ds.length - 1].id
-          await nextTick()
-          cuonDuoi()
-        }
-      }
-      return
-    }
     if (!hoiThoaiNhanVien.value) return
-    if (hoiThoaiNhanVien.value.trangThai === 'CHO_TIEP_NHAN') {
-      const ht = await layHoiThoaiKhach()
-      if (ht) hoiThoaiNhanVien.value = ht
+    if (hoiThoaiNhanVien.value.trangThai === 'DONG') return
+    const ht = await layChiTietHoiThoaiKhach(hoiThoaiNhanVien.value.id)
+    if (ht) {
+      hoiThoaiNhanVien.value = ht
+      syncStaffDeadline(ht)
+      if (ht.trangThai === 'DONG') {
+        loi.value = ''
+      }
     }
     const ds = await layTinKhach(hoiThoaiNhanVien.value.id, tuId)
     if (ds && ds.length) {
@@ -230,6 +291,8 @@ watch(mo, async (val) => {
     } catch (e) {
       loi.value = e.message
     }
+  } else if (!val && isKhachHangDangNhap() && (cheDo.value === 'ai' || hoiThoaiAI.value)) {
+    await resetAIChatSession({ deleteRemote: true })
   }
 })
 
@@ -261,32 +324,151 @@ const gui = async () => {
     } else {
       if (!hoiThoaiNhanVien.value) {
         hoiThoaiNhanVien.value = await layHoiThoaiKhach()
+        syncStaffDeadline(hoiThoaiNhanVien.value)
       }
       const tin = await guiTinKhach(hoiThoaiNhanVien.value.id, text)
       tinNhan.value = [...tinNhan.value, tin]
       tuId = tin.id
       noiDung.value = ''
+      staffDeadlineMs.value = Date.now() + STAFF_SESSION_TIMEOUT_MS
+      autoCloseTriggeredForId.value = null
       await nextTick()
       cuonDuoi()
     }
   } catch (e) {
+    if (cheDo.value === 'nhan-vien' && hoiThoaiNhanVien.value?.id) {
+      try {
+        const ht = await layChiTietHoiThoaiKhach(hoiThoaiNhanVien.value.id)
+        if (ht) {
+          hoiThoaiNhanVien.value = ht
+          syncStaffDeadline(ht)
+        }
+        if (ht?.trangThai === 'DONG') {
+          const ds = await layTinKhach(ht.id, tuId)
+          if (ds && ds.length) {
+            tinNhan.value = [...tinNhan.value, ...ds]
+            tuId = ds[ds.length - 1].id
+          }
+          loi.value = ''
+          return
+        }
+      } catch {
+        // Giữ thông báo lỗi ban đầu nếu không kiểm tra được trạng thái hội thoại
+      }
+    }
     loi.value = e.message
   } finally {
     dangGui.value = false
   }
 }
 
+const batDauHoiThoaiMoi = async () => {
+  if (dangTaoMoi.value) return
+  dangTaoMoi.value = true
+  loi.value = ''
+  ratingError.value = ''
+  ratingStars.value = 0
+  ratingComment.value = ''
+  noiDung.value = ''
+  tinNhan.value = []
+  tuId = 0
+  autoCloseTriggeredForId.value = null
+  try {
+    hoiThoaiNhanVien.value = await layHoiThoaiKhach()
+    syncStaffDeadline(hoiThoaiNhanVien.value)
+    if (hoiThoaiNhanVien.value?.id) {
+      const ds = await layTinKhach(hoiThoaiNhanVien.value.id, 0)
+      tinNhan.value = [...ds]
+      if (ds.length) tuId = ds[ds.length - 1].id
+    }
+  } catch (e) {
+    loi.value = e.message
+  } finally {
+    dangTaoMoi.value = false
+  }
+}
+
+const guiDanhGia = async () => {
+  if (!hoiThoaiNhanVien.value?.id || ratingSubmitting.value) return
+  if (!ratingStars.value || ratingStars.value < 1 || ratingStars.value > 5) {
+    ratingError.value = 'Vui lòng chọn từ 1 đến 5 sao'
+    return
+  }
+  ratingSubmitting.value = true
+  ratingError.value = ''
+  try {
+    const capNhat = await danhGiaHoiThoaiKhach(
+      hoiThoaiNhanVien.value.id,
+      ratingStars.value,
+      ratingComment.value.trim() || null,
+    )
+    hoiThoaiNhanVien.value = capNhat
+    ratingComment.value = ''
+  } catch (e) {
+    ratingError.value = e.message || 'Không gửi được đánh giá'
+  } finally {
+    ratingSubmitting.value = false
+  }
+}
+
+const remSecNhanVien = computed(() => {
+  const ht = hoiThoaiNhanVien.value
+  if (!ht || ht.trangThai === 'DONG' || !staffDeadlineMs.value) return null
+  return Math.max(0, Math.floor((staffDeadlineMs.value - nowMs.value) / 1000))
+})
+
+const thoiGianConLaiNhanVien = computed(() => {
+  if (remSecNhanVien.value == null) return ''
+  const remSec = remSecNhanVien.value
+  const m = String(Math.floor(remSec / 60)).padStart(2, '0')
+  const s = String(remSec % 60).padStart(2, '0')
+  return `${m}:${s}`
+})
+
+const thoiGianCanhBaoNhanVien = computed(() => {
+  const rem = remSecNhanVien.value
+  if (rem == null || rem > 120) return ''
+  if (rem <= 0) return '⌛ Phiên hỗ trợ đã hết 10 phút, đang kết thúc phiên...'
+  if (rem <= 30) {
+    return `⚠️ Phiên hỗ trợ sẽ tự động đóng sau ${rem} giây nếu không có tin nhắn mới!`
+  }
+  return `⏰ Sắp hết thời gian hỗ trợ (còn ${thoiGianConLaiNhanVien.value}). Hãy nhắn tin để giữ phiên!`
+})
+
+watch(remSecNhanVien, (sec) => {
+  const ht = hoiThoaiNhanVien.value
+  if (sec === 0 && ht?.id && ht.trangThai !== 'DONG' && autoCloseTriggeredForId.value !== ht.id) {
+    autoCloseTriggeredForId.value = ht.id
+    poll()
+  }
+})
+
+watch(() => hoiThoaiNhanVien.value?.id, () => {
+  ratingStars.value = 0
+  ratingHover.value = 0
+  ratingComment.value = ''
+  ratingError.value = ''
+})
+
 const tenNguoiGui = (t) => {
   if (t.loaiNguoiGui === 'KHACH') return 'Bạn'
   if (t.loaiNguoiGui === 'AI') return 'Trợ lý AI'
+  if (t.loaiNguoiGui === 'HE_THONG') return 'Hệ thống'
   return t.tenNguoiGui ? `Nhân viên ${t.tenNguoiGui}` : 'Nhân viên'
 }
 
 onMounted(() => {
   timer = setInterval(poll, 3000)
+  countdownTimer = setInterval(() => {
+    nowMs.value = Date.now()
+  }, 1000)
 })
 onUnmounted(() => {
   if (timer) clearInterval(timer)
+  if (countdownTimer) clearInterval(countdownTimer)
+  if (hoiThoaiAI.value && isKhachHangDangNhap()) {
+    xoaLichSuAI().catch(() => {})
+  }
 })
 </script>
 
@@ -322,9 +504,30 @@ onUnmounted(() => {
         <RouterLink to="/khach-hang" class="chat-login-link">Đăng nhập khách hàng</RouterLink>
       </div>
       <template v-else>
+      <div
+        v-if="cheDo === 'nhan-vien' && hoiThoaiNhanVien && hoiThoaiNhanVien.trangThai !== 'DONG'"
+        class="chat-session-notice"
+        :class="{
+          'is-warn': remSecNhanVien != null && remSecNhanVien <= 120 && remSecNhanVien > 30,
+          'is-urgent': remSecNhanVien != null && remSecNhanVien <= 30,
+        }"
+      >
+        <span>Phiên hỗ trợ tự đóng sau 10 phút không hoạt động</span>
+        <strong v-if="thoiGianConLaiNhanVien">Còn {{ thoiGianConLaiNhanVien }}</strong>
+      </div>
+      <div v-if="cheDo === 'nhan-vien' && thoiGianCanhBaoNhanVien" class="chat-time-alert">
+        {{ thoiGianCanhBaoNhanVien }}
+      </div>
       <div ref="danhSachRef" class="chat-list">
         <p v-if="loi" class="chat-error">{{ loi }}</p>
-        <p v-if="cheDo === 'nhan-vien' && hoiThoaiNhanVien?.trangThai === 'CHO_TIEP_NHAN'" class="chat-empty">
+        <div v-if="cheDo === 'nhan-vien' && !hoiThoaiNhanVien && !loi" class="chat-start-staff">
+          <p class="chat-start-title">Bạn cần hỗ trợ trực tiếp từ nhân viên PolyShoes?</p>
+          <p class="chat-start-hint">Phiên hỗ trợ nhân viên tự đóng sau 10 phút không hoạt động.</p>
+          <button type="button" class="chat-new-btn" :disabled="dangTaoMoi" @click="batDauHoiThoaiMoi">
+            {{ dangTaoMoi ? 'Đang mở...' : 'Bắt đầu cuộc trò chuyện mới' }}
+          </button>
+        </div>
+        <p v-else-if="cheDo === 'nhan-vien' && hoiThoaiNhanVien?.trangThai === 'CHO_TIEP_NHAN'" class="chat-empty">
           Yêu cầu đã gửi. Nhân viên sẽ tiếp nhận trước khi bạn có thể nhắn tin.
         </p>
         <p v-else-if="!tinNhan.length && !loi" class="chat-empty">
@@ -334,6 +537,7 @@ onUnmounted(() => {
           me: t.loaiNguoiGui === 'KHACH',
           ai: t.loaiNguoiGui === 'AI',
           staff: t.loaiNguoiGui === 'NHAN_VIEN',
+          system: t.loaiNguoiGui === 'HE_THONG',
         }">
           <span class="bubble-from">{{ tenNguoiGui(t) }}</span>
           <p class="bubble-text">
@@ -412,6 +616,60 @@ onUnmounted(() => {
           {{ dangGui ? '...' : 'Gửi' }}
         </button>
       </form>
+      <div v-else-if="cheDo === 'nhan-vien' && hoiThoaiNhanVien?.trangThai === 'DONG'" class="chat-closed-bar">
+        <div v-if="hoiThoaiNhanVien.soSao == null" class="chat-rating-box">
+          <div class="rating-prompt-title">Đánh giá phiên hỗ trợ vừa rồi</div>
+          <div class="rating-stars-row">
+            <button
+              v-for="star in 5"
+              :key="star"
+              type="button"
+              class="rating-star-btn"
+              :class="{ active: star <= (ratingHover || ratingStars) }"
+              :title="STAR_LABELS[star]"
+              @mouseenter="ratingHover = star"
+              @mouseleave="ratingHover = 0"
+              @click="ratingStars = star; ratingError = ''"
+            >
+              ★
+            </button>
+            <span v-if="ratingHover || ratingStars" class="rating-star-label">
+              {{ STAR_LABELS[ratingHover || ratingStars] }}
+            </span>
+          </div>
+          <div class="rating-submit-row">
+            <input
+              v-model="ratingComment"
+              type="text"
+              class="rating-comment-input"
+              placeholder="Nhận xét thêm (tùy chọn)..."
+              maxlength="500"
+              :disabled="ratingSubmitting"
+            />
+            <button
+              type="button"
+              class="rating-send-btn"
+              :disabled="ratingSubmitting || !ratingStars"
+              @click="guiDanhGia"
+            >
+              {{ ratingSubmitting ? '...' : 'Gửi' }}
+            </button>
+          </div>
+          <div v-if="ratingError" class="rating-error">{{ ratingError }}</div>
+        </div>
+
+        <div v-else class="chat-rating-done">
+          <span class="rating-done-stars">★ Đã đánh giá {{ hoiThoaiNhanVien.soSao }}/5 sao</span>
+          <span v-if="hoiThoaiNhanVien.nhanXetDanhGia" class="rating-done-note">
+            “{{ hoiThoaiNhanVien.nhanXetDanhGia }}”
+          </span>
+        </div>
+
+        <span class="chat-closed-text">Phiên hỗ trợ đã kết thúc.</span>
+        <button type="button" class="chat-new-btn" :disabled="dangTaoMoi" @click="batDauHoiThoaiMoi">
+          {{ dangTaoMoi ? 'Đang mở...' : 'Bắt đầu cuộc trò chuyện mới' }}
+        </button>
+      </div>
       </template>
     </div>
   </div>
@@ -547,6 +805,16 @@ onUnmounted(() => {
   border-color: #fee2e2;
 }
 
+.chat-bubble.system {
+  align-self: center;
+  max-width: 92%;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #475569;
+  text-align: center;
+  font-style: italic;
+}
+
 .chat-bubble.me .bubble-from {
   color: #fecaca;
 }
@@ -600,6 +868,38 @@ onUnmounted(() => {
 
 .chat-input button:disabled {
   opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chat-closed-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.chat-closed-text {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.chat-new-btn {
+  border: none;
+  background: #dc2626;
+  color: #fff;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-new-btn:disabled {
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -765,5 +1065,169 @@ onUnmounted(() => {
 
 .chat-product-vertical-card:hover .product-card-bottom-btn {
   background: #b91c1c;
+}
+
+.chat-session-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px;
+  background: #fffbeb;
+  border-bottom: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 11.5px;
+}
+
+.chat-session-notice.is-warn {
+  background: #ffedd5;
+  border-bottom-color: #fdba74;
+  color: #c2410c;
+}
+
+.chat-session-notice.is-urgent {
+  background: #fee2e2;
+  border-bottom-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.chat-time-alert {
+  padding: 6px 12px;
+  background: #fef2f2;
+  border-bottom: 1px solid #fecaca;
+  color: #b91c1c;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.chat-rating-box {
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rating-prompt-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.rating-stars-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.rating-star-btn {
+  border: none;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+  color: #cbd5e1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.rating-star-btn.active {
+  color: #f59e0b;
+}
+
+.rating-star-label {
+  margin-left: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #b45309;
+}
+
+.rating-submit-row {
+  display: flex;
+  gap: 6px;
+}
+
+.rating-comment-input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 12px;
+  outline: none;
+}
+
+.rating-send-btn {
+  border: none;
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rating-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rating-error {
+  font-size: 11px;
+  color: #dc2626;
+}
+
+.chat-rating-done {
+  width: 100%;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #15803d;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.rating-done-stars {
+  font-weight: 700;
+}
+
+.rating-done-note {
+  color: #334155;
+  font-style: italic;
+}
+
+.chat-session-notice strong {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chat-start-staff {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 20px 14px;
+  gap: 8px;
+}
+
+.chat-start-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.chat-start-hint {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: #64748b;
 }
 </style>

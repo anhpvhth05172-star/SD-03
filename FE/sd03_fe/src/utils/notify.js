@@ -34,10 +34,15 @@ export const cleanupSwalResidualDom = () => {
 export const broadcastPopupToDisplay = (popupData) => {
   if (typeof window === 'undefined') return
   try {
+    if (popupData) {
+      const isPosRoute = window.location?.pathname?.includes('/ban-hang')
+      if (!isPosRoute || popupData.requiresChoice !== true) return
+    }
     const payload = popupData ? {
       title: popupData.title || '',
-      text: popupData.text || '',
+      text: formatHighlight(popupData.text || ''),
       iconType: popupData.iconType || 'info',
+      requiresChoice: true,
       timestamp: Date.now()
     } : null
     if (payload) {
@@ -121,7 +126,6 @@ const NO_HIDE_ANIMATION = {
  * @param {number} [timer=1400] Thời gian tự tắt (ms)
  */
 export const notifySuccess = (title, text = '', timer = 1400) => {
-  broadcastPopupToDisplay({ title, text, iconType: 'success' })
   const contentHtml = `
     ${MINIMAL_ICONS.success}
     <div class="minimal-title">${formatHighlight(title || 'Thành công')}</div>
@@ -149,7 +153,6 @@ export const notifySuccess = (title, text = '', timer = 1400) => {
       }
     },
     didClose: () => {
-      broadcastPopupToDisplay(null)
       setTimeout(cleanupSwalResidualDom, 10)
     }
   })
@@ -159,7 +162,6 @@ export const notifySuccess = (title, text = '', timer = 1400) => {
  * Hiển thị thông báo lỗi
  */
 export const notifyError = (title, text = '') => {
-  broadcastPopupToDisplay({ title, text, iconType: 'error' })
   const contentHtml = `
     ${MINIMAL_ICONS.error}
     <div class="minimal-title">${title || 'Đã có lỗi xảy ra'}</div>
@@ -181,7 +183,6 @@ export const notifyError = (title, text = '') => {
     },
     buttonsStyling: false,
     didClose: () => {
-      broadcastPopupToDisplay(null)
       setTimeout(cleanupSwalResidualDom, 10)
     }
   })
@@ -214,7 +215,6 @@ export const notifyToastWarning = (title, text = '', timer = 2500) => {
  * Hiển thị thông báo cảnh báo
  */
 export const notifyWarning = (title, text = '', timer = undefined) => {
-  broadcastPopupToDisplay({ title, text, iconType: 'warning' })
   const contentHtml = `
     ${MINIMAL_ICONS.warning}
     <div class="minimal-title">${title || 'Cảnh báo'}</div>
@@ -237,7 +237,6 @@ export const notifyWarning = (title, text = '', timer = undefined) => {
     },
     buttonsStyling: false,
     didClose: () => {
-      broadcastPopupToDisplay(null)
       setTimeout(cleanupSwalResidualDom, 10)
     }
   })
@@ -302,7 +301,7 @@ export const notifyConfirm = async (
   cancelButtonText = 'Hủy bỏ',
   iconType = 'warning'
 ) => {
-  broadcastPopupToDisplay({ title, text, iconType: iconType || 'warning' })
+  broadcastPopupToDisplay({ title, text, iconType: iconType || 'warning', requiresChoice: true })
   const iconHtml = MINIMAL_ICONS[iconType] || MINIMAL_ICONS.warning
   const contentHtml = `
     ${iconHtml}

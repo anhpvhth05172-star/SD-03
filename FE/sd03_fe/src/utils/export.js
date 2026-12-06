@@ -38,12 +38,7 @@ const downloadBlob = (blob, filename) => {
  * @param {string}    sheetName tên sheet
  * @returns {Promise<ArrayBuffer>}
  */
-export const buildWorkbookBuffer = async (headers, rows, sheetName = 'Danh sách') => {
-  const ExcelJS = (await import('exceljs')).default
-  const wb = new ExcelJS.Workbook()
-  wb.creator = 'Hệ thống quản lý SD-03'
-  wb.created = new Date()
-
+const appendStyledSheet = (wb, sheetName, headers, rows) => {
   const tenSheet = String(sheetName).replace(/[\\/?*[\]:]/g, ' ').slice(0, 31) || 'Danh sách'
   const ws = wb.addWorksheet(tenSheet, {
     views: [{ state: 'frozen', ySplit: 1 }],
@@ -104,17 +99,20 @@ export const buildWorkbookBuffer = async (headers, rows, sheetName = 'Danh sách
     from: { row: 1, column: 1 },
     to: { row: 1, column: headers.length },
   }
+}
+
+export const buildWorkbookBuffer = async (headers, rows, sheetName = 'Danh sách') => {
+  const ExcelJS = (await import('exceljs')).default
+  const wb = new ExcelJS.Workbook()
+  wb.creator = 'Hệ thống quản lý SD-03'
+  wb.created = new Date()
+
+  appendStyledSheet(wb, sheetName, headers, rows)
 
   return await wb.xlsx.writeBuffer()
 }
 
-/**
- * Xuất dữ liệu ra file Excel .xlsx và tải về.
- * Tên file tự chuẩn hóa về đuôi .xlsx.
- */
-export const exportExcel = async (filename, headers, rows, options = {}) => {
-  const { sheetName = 'Danh sách' } = options
-  const buffer = await buildWorkbookBuffer(headers, rows, sheetName)
+const triggerExcelDownload = (filename, buffer) => {
   let ten = String(filename).replace(/\.(csv|xls|txt)$/i, '.xlsx')
   if (!/\.xlsx$/i.test(ten)) ten += '.xlsx'
   downloadBlob(
@@ -124,6 +122,32 @@ export const exportExcel = async (filename, headers, rows, options = {}) => {
     ten
   )
   return ten
+}
+
+/**
+ * Xuất dữ liệu ra file Excel .xlsx và tải về.
+ * Tên file tự chuẩn hóa về đuôi .xlsx.
+ */
+export const exportExcel = async (filename, headers, rows, options = {}) => {
+  const { sheetName = 'Danh sách' } = options
+  const buffer = await buildWorkbookBuffer(headers, rows, sheetName)
+  return triggerExcelDownload(filename, buffer)
+}
+
+/**
+ * Xuất nhiều sheet ra một file Excel .xlsx và tải về.
+ */
+export const exportMultiSheetExcel = async (filename, sheets = []) => {
+  const ExcelJS = (await import('exceljs')).default
+  const wb = new ExcelJS.Workbook()
+  wb.creator = 'Hệ thống quản lý SD-03'
+  wb.created = new Date()
+  for (const sheet of sheets) {
+    if (!sheet?.headers?.length) continue
+    appendStyledSheet(wb, sheet.sheetName || 'Danh sách', sheet.headers, sheet.rows || [])
+  }
+  const buffer = await wb.xlsx.writeBuffer()
+  return triggerExcelDownload(filename, buffer)
 }
 
 /**

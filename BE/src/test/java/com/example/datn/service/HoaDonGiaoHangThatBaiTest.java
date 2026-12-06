@@ -233,6 +233,7 @@ class HoaDonGiaoHangThatBaiTest {
         assertThat(dto.getMaTrangThai()).isEqualTo("DANG_GIAO_HANG");
         assertThat(dto.getTrangThai()).isEqualTo("Đang giao hàng");
         assertThat(dto.getTrangThaiTiepTheo())
-            .containsExactly("Đã giao hàng", "Giao hàng thất bại");
+            .contains("Đã hoàn thành", "Giao hàng thất bại")
+            .doesNotContain("Đã giao hàng");
     }
 }

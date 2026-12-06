@@ -31,6 +31,7 @@ public class HoaDonDTO {
     private String nguoiCapNhat;
     private String trangThai;
     private String maTrangThai;
+    private String trangThaiThanhToan;
     private List<String> trangThaiTiepTheo;
     private String ghiChu;
 
