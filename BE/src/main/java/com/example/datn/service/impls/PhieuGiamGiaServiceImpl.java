@@ -410,6 +410,11 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
                         HttpStatus.NOT_FOUND, "Không tìm thấy phiếu giảm giá"));
 
         Boolean newStatus = !Boolean.TRUE.equals(phieu.getTrangThai());
+        if (Boolean.TRUE.equals(newStatus)
+                && phieu.getNgayKetThuc() != null
+                && phieu.getNgayKetThuc().isBefore(LocalDateTime.now())) {
+            throw bad("Phiếu giảm giá đã hết hạn, không thể kích hoạt lại");
+        }
         phieu.setTrangThai(newStatus);
         phieu.setNgayCapNhat(LocalDateTime.now());
         phieuRepo.save(phieu);

@@ -12,6 +12,7 @@ import axios from "axios";
 import Swal from "sweetalert2";
 import { useRouter, useRoute } from "vue-router";
 import SearchableSelect from "@/components/SearchableSelect.vue";
+import { notifyPromoChanged } from "@/utils/promoSync";
 
 const router = useRouter();
 const route = useRoute();
@@ -326,6 +327,7 @@ const submit = async () => {
   try {
     // ⚠️ Đổi endpoint/method (PUT hoặc POST) cho khớp backend
     await axios.put(baseAPI + "admin/phieu-giam-gia/update/" + id, data);
+    notifyPromoChanged({ kind: "voucher", action: "update", id, trangThai: form.status });
     await Swal.fire({
       icon: "success",
       title: "Cập nhật phiếu giảm giá thành công",

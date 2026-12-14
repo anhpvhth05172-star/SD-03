@@ -4,6 +4,7 @@ import Swal from "sweetalert2";
 import { computed, inject, onMounted, reactive, ref } from "vue";
 import PaginationBar from "@/components/PaginationBar.vue";
 import SearchableSelect from "@/components/SearchableSelect.vue";
+import { notifyPromoChanged } from "@/utils/promoSync";
 
 const apiDiscount = inject("baseAPI");
 
@@ -132,6 +133,8 @@ const toggleTrangThai = async (item) => {
       apiDiscount + `admin/phieu-giam-gia/toggle-trang-thai/${item.id}`,
     );
     item.trangThai = res.data.trangThai; // đồng bộ lại từ server
+    notifyPromoChanged({ kind: "voucher", id: item.id, trangThai: res.data.trangThai });
+    await getData(page.value);
     Swal.fire({
       icon: "success",
       title: "Cập nhật thành công",

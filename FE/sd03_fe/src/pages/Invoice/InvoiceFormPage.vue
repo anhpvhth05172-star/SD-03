@@ -175,30 +175,59 @@ const onKhachHangChange = () => {
 
 const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v))
 
-const buildPayload = () => ({
-  maHoaDon: form.value.maHoaDon.trim(),
-  loaiDon: form.value.loaiDon,
-  phiVanChuyen: Number(form.value.phiVanChuyen) || 0,
-  tenKhachHang: form.value.tenKhachHang.trim() || null,
-  soDienThoaiKhachHang: form.value.soDienThoaiKhachHang.trim() || null,
-  diaChiNhanHang: form.value.diaChiNhanHang.trim() || null,
-  trangThai: form.value.trangThai,
-  ghiChu: form.value.ghiChu.trim() || null,
-  idKhachHang: toNum(form.value.idKhachHang),
-  idNhanVien: toNum(form.value.idNhanVien),
-  idPhuongThucThanhToan: toNum(form.value.idPhuongThucThanhToan),
-  idPhieuGiamGia: toNum(form.value.idPhieuGiamGia),
-  toProvinceId: form.value.toProvinceId || 201,
-  toDistrictId: form.value.toDistrictId || 1,
-  toWardCode: form.value.toWardCode || '001',
-  chiTiet: form.value.chiTiet.map((line) => ({
-    idSanPhamChiTiet: toNum(line.idSanPhamChiTiet),
-    soLuong: Number(line.soLuong),
-    donGia: Number(line.donGia),
-    ghiChu: line.ghiChu ? line.ghiChu.trim() : null,
-    trangThai: true,
-  })),
-})
+const buildPayload = () => {
+  if (isEdit.value && initialData.value) {
+    const orig = initialData.value
+    return {
+      maHoaDon: orig.maHoaDon,
+      loaiDon: orig.loaiDon || 'Online',
+      phiVanChuyen: Number(orig.phiVanChuyen) || 0,
+      tenKhachHang: orig.tenKhachHang || null,
+      soDienThoaiKhachHang: orig.soDienThoaiKhachHang || null,
+      diaChiNhanHang: form.value.diaChiNhanHang.trim() || null,
+      trangThai: orig.trangThai || 'Chờ xác nhận',
+      ghiChu: orig.ghiChu || null,
+      idKhachHang: orig.idKhachHang ?? null,
+      idNhanVien: orig.idNhanVien ?? null,
+      idPhuongThucThanhToan: orig.idPhuongThucThanhToan ?? null,
+      idPhieuGiamGia: orig.idPhieuGiamGia ?? null,
+      toProvinceId: orig.toProvinceId ?? null,
+      toDistrictId: orig.toDistrictId ?? null,
+      toWardCode: orig.toWardCode ?? null,
+      chiTiet: (orig.chiTiet || []).map((c) => ({
+        idSanPhamChiTiet: c.idSanPhamChiTiet,
+        soLuong: Number(c.soLuong),
+        donGia: Number(c.donGia),
+        ghiChu: c.ghiChu || null,
+        trangThai: true,
+      })),
+    }
+  }
+  return {
+    maHoaDon: form.value.maHoaDon.trim(),
+    loaiDon: form.value.loaiDon,
+    phiVanChuyen: Number(form.value.phiVanChuyen) || 0,
+    tenKhachHang: form.value.tenKhachHang.trim() || null,
+    soDienThoaiKhachHang: form.value.soDienThoaiKhachHang.trim() || null,
+    diaChiNhanHang: form.value.diaChiNhanHang.trim() || null,
+    trangThai: form.value.trangThai,
+    ghiChu: form.value.ghiChu.trim() || null,
+    idKhachHang: toNum(form.value.idKhachHang),
+    idNhanVien: toNum(form.value.idNhanVien),
+    idPhuongThucThanhToan: toNum(form.value.idPhuongThucThanhToan),
+    idPhieuGiamGia: toNum(form.value.idPhieuGiamGia),
+    toProvinceId: form.value.toProvinceId || 201,
+    toDistrictId: form.value.toDistrictId || 1,
+    toWardCode: form.value.toWardCode || '001',
+    chiTiet: form.value.chiTiet.map((line) => ({
+      idSanPhamChiTiet: toNum(line.idSanPhamChiTiet),
+      soLuong: Number(line.soLuong),
+      donGia: Number(line.donGia),
+      ghiChu: line.ghiChu ? line.ghiChu.trim() : null,
+      trangThai: true,
+    })),
+  }
+}
 
 const errors = ref({})
 
@@ -210,6 +239,19 @@ const coKyTuDieuKhien = (s) =>
 
 const validate = () => {
   const e = {}
+  if (isEdit.value) {
+    const diaChi = String(form.value.diaChiNhanHang || '').trim()
+    if (!diaChi) {
+      e.diaChiNhanHang = 'Địa chỉ nhận hàng không được để trống'
+    } else if (diaChi.length > 500) {
+      e.diaChiNhanHang = 'Địa chỉ nhận hàng quá độ dài tối đa (500 ký tự)'
+    } else if (!/^[\p{L}\p{N}\s.,\x2f-]+$/u.test(diaChi)) {
+      e.diaChiNhanHang = 'Địa chỉ nhận hàng chứa ký tự không hợp lệ'
+    }
+    errors.value = e
+    return Object.keys(e).length === 0
+  }
+
   const ma = String(form.value.maHoaDon || '').trim()
   if (!ma) e.maHoaDon = 'Mã hóa đơn không được để trống'
   else if (ma.length > 50) e.maHoaDon = 'Mã hóa đơn quá độ dài tối đa (50 ký tự)'
@@ -329,7 +371,7 @@ const submit = async () => {
     const payload = buildPayload()
     if (isEdit.value) {
       await updateInvoice(invoiceId.value, payload)
-      notifySuccess('Cập nhật hóa đơn thành công!', 'Dữ liệu và lịch sử đơn hàng đã được cập nhật.')
+      notifySuccess('Cập nhật địa chỉ thành công!', 'Địa chỉ nhận hàng và lịch sử đơn hàng đã được cập nhật.')
       router.push(`/hoa-don/${invoiceId.value}`)
     } else {
       const ma = form.value.maHoaDon.trim()
@@ -445,9 +487,9 @@ onMounted(async () => {
     <section v-if="!loading" class="create-card">
       <div class="card-top-title">
         <h2 class="create-title">
-          {{ isEdit ? `Chỉnh sửa hóa đơn: ${form.maHoaDon}` : 'Tạo mới hóa đơn' }}
+          {{ isEdit ? `Chỉnh sửa địa chỉ hóa đơn: ${form.maHoaDon}` : 'Tạo mới hóa đơn' }}
         </h2>
-        <span v-if="isEdit" class="mode-badge">Chờ xác nhận - Bán hàng Online</span>
+        <span v-if="isEdit" class="mode-badge">Chỉ cho phép sửa địa chỉ khách hàng</span>
       </div>
 
       <!-- Banner tổng quan khi sửa đơn hàng -->
@@ -478,13 +520,16 @@ onMounted(async () => {
       <!-- 1. THÔNG TIN CÁ NHÂN & ĐỊA CHỈ NHẬN HÀNG -->
       <div class="section-label">
         <span class="sec-num">1</span>
-        THÔNG TIN CÁ NHÂN &amp; ĐỊA CHỈ NHẬN HÀNG
+        <span>THÔNG TIN CÁ NHÂN &amp; ĐỊA CHỈ NHẬN HÀNG</span>
+        <span v-if="isEdit" class="ro-section-badge">
+          Chỉ được sửa Địa chỉ nhận hàng — mọi thông tin khác không được chỉnh sửa
+        </span>
       </div>
 
       <div class="form-grid">
         <div class="field">
           <label>Mã hóa đơn *</label>
-          <input v-model="form.maHoaDon" type="text" placeholder="Mã hóa đơn" readonly />
+          <input v-model="form.maHoaDon" type="text" placeholder="Mã hóa đơn" readonly :disabled="isEdit" />
           <div v-if="errors.maHoaDon" class="field-error">{{ errors.maHoaDon }}</div>
         </div>
 
@@ -499,13 +544,13 @@ onMounted(async () => {
 
         <div class="field">
           <label>Trạng thái</label>
-          <input :value="form.trangThai" type="text" readonly />
+          <input :value="form.trangThai" type="text" readonly :disabled="isEdit" />
           <div v-if="errors.trangThai" class="field-error">{{ errors.trangThai }}</div>
         </div>
 
         <div class="field">
           <label>Phương thức thanh toán *</label>
-          <select v-model="form.idPhuongThucThanhToan">
+          <select v-model="form.idPhuongThucThanhToan" :disabled="isEdit">
             <option value="">— Không chọn —</option>
             <option
               v-for="p in options.phuongThucThanhToans"
@@ -522,7 +567,7 @@ onMounted(async () => {
 
         <div v-if="form.loaiDon !== 'Online'" class="field">
           <label>Nhân viên phụ trách *</label>
-          <select v-model="form.idNhanVien">
+          <select v-model="form.idNhanVien" :disabled="isEdit">
             <option value="">— Không chọn —</option>
             <option v-for="n in options.nhanViens" :key="n.id" :value="n.id">{{ n.ten }}</option>
           </select>
@@ -531,7 +576,7 @@ onMounted(async () => {
 
         <div class="field">
           <label>Tài khoản khách hàng</label>
-          <select v-model="form.idKhachHang" @change="onKhachHangChange">
+          <select v-model="form.idKhachHang" :disabled="isEdit" @change="onKhachHangChange">
             <option value="">— Khách lẻ / Đặt online —</option>
             <option
               v-for="k in options.khachHangs"
@@ -551,6 +596,8 @@ onMounted(async () => {
             v-model="form.tenKhachHang"
             type="text"
             placeholder="Họ tên người nhận hàng..."
+            :readonly="isEdit"
+            :disabled="isEdit"
           />
           <div v-if="errors.tenKhachHang" class="field-error">{{ errors.tenKhachHang }}</div>
         </div>
@@ -561,6 +608,8 @@ onMounted(async () => {
             v-model="form.soDienThoaiKhachHang"
             type="tel"
             placeholder="Số điện thoại nhận hàng (10-11 số)..."
+            :readonly="isEdit"
+            :disabled="isEdit"
           />
           <div v-if="errors.soDienThoaiKhachHang" class="field-error">
             {{ errors.soDienThoaiKhachHang }}
@@ -570,9 +619,6 @@ onMounted(async () => {
         <div class="field">
           <label class="d-flex justify-content-between align-items-center">
             <span>Phí vận chuyển (₫) *</span>
-            <span v-if="isEdit && chenhLechPhiShip !== 0" class="fee-diff-tag" :class="chenhLechPhiShip > 0 ? 'up' : 'down'">
-              {{ chenhLechPhiShip > 0 ? `+${formatVnd(chenhLechPhiShip)}` : `-${formatVnd(Math.abs(chenhLechPhiShip))}` }}
-            </span>
           </label>
           <input
             v-model.number="form.phiVanChuyen"
@@ -580,16 +626,15 @@ onMounted(async () => {
             min="0"
             step="1000"
             placeholder="Phí vận chuyển..."
+            :readonly="isEdit"
+            :disabled="isEdit"
           />
-          <small v-if="isEdit" class="field-hint">
-            Phí gốc: <strong>{{ formatVnd(initialShippingFee) }}</strong> → Phí mới: <strong>{{ formatVnd(form.phiVanChuyen) }}</strong>
-          </small>
           <div v-if="errors.phiVanChuyen" class="field-error">{{ errors.phiVanChuyen }}</div>
         </div>
 
         <div class="field">
           <label>Phiếu giảm giá (Voucher)</label>
-          <select v-model="form.idPhieuGiamGia">
+          <select v-model="form.idPhieuGiamGia" :disabled="isEdit">
             <option value="">— Không áp dụng —</option>
             <option
               v-for="p in options.phieuGiamGias"
@@ -603,8 +648,11 @@ onMounted(async () => {
           <div v-if="errors.idPhieuGiamGia" class="field-error">{{ errors.idPhieuGiamGia }}</div>
         </div>
 
-        <div class="field field-wide">
-          <label>Địa chỉ nhận hàng chi tiết *</label>
+        <div class="field field-wide" :class="{ 'field-editable-only': isEdit }">
+          <label>
+            Địa chỉ nhận hàng chi tiết *
+            <span v-if="isEdit" class="editable-pill">Được phép chỉnh sửa</span>
+          </label>
           <input
             v-model="form.diaChiNhanHang"
             type="text"
@@ -619,6 +667,8 @@ onMounted(async () => {
             v-model="form.ghiChu"
             rows="2"
             placeholder="Ghi chú về giao hàng, yêu cầu sửa đổi của khách..."
+            :readonly="isEdit"
+            :disabled="isEdit"
           ></textarea>
           <div v-if="errors.ghiChu" class="field-error">{{ errors.ghiChu }}</div>
         </div>
@@ -861,7 +911,7 @@ onMounted(async () => {
             <polyline points="17 21 17 13 7 13 7 21"></polyline>
             <polyline points="7 3 7 8 15 8"></polyline>
           </svg>
-          {{ saving ? 'Đang lưu...' : (isEdit ? 'Lưu thay đổi đơn hàng' : 'Tạo hóa đơn') }}
+          {{ saving ? 'Đang lưu...' : (isEdit ? 'Lưu địa chỉ nhận hàng' : 'Tạo hóa đơn') }}
         </button>
       </div>
     </section>
@@ -1057,6 +1107,27 @@ onMounted(async () => {
   color: #334155;
 }
 
+.editable-pill {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #15803d;
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  border-radius: 999px;
+}
+
+.field-editable-only input {
+  border-color: #16a34a !important;
+  background: #f0fdf4 !important;
+}
+
+.field-editable-only input:focus {
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.16) !important;
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1099,6 +1170,17 @@ onMounted(async () => {
 .field textarea:focus {
   border-color: #dc2626;
   box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.15);
+}
+
+.field input:disabled,
+.field select:disabled,
+.field textarea:disabled,
+.field input[readonly],
+.field textarea[readonly] {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #e2e8f0;
+  cursor: not-allowed;
 }
 
 .field-wide {

@@ -3,6 +3,7 @@ package com.example.datn.controller;
 import com.example.datn.dto.DotGiamGia.DotGiamGiaDTO;
 import com.example.datn.entity.DotGiamGia;
 import com.example.datn.repository.DotGiamGiaRepository;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,7 +19,11 @@ public class DotGiamGiaController {
 
     @GetMapping
     public List<DotGiamGiaDTO> list() {
+        LocalDateTime now = LocalDateTime.now();
         return dotGiamGiaRepository.findAll().stream()
+            .filter(dot -> Boolean.TRUE.equals(dot.getTrangThai()))
+            .filter(dot -> dot.getNgayBatDau() == null || !now.isBefore(dot.getNgayBatDau()))
+            .filter(dot -> dot.getNgayKetThuc() == null || !now.isAfter(dot.getNgayKetThuc()))
             .map(this::toDTO)
             .toList();
     }

@@ -14,6 +14,7 @@ import { useRouter } from "vue-router";
 import logo from "@/assets/logo.png";
 import SearchableSelect from "@/components/SearchableSelect.vue";
 import { API_BASE } from "@/api/http";
+import { notifyPromoChanged } from "@/utils/promoSync";
 
 const router = useRouter();
 const baseAPI = inject("baseAPI");
@@ -342,13 +343,7 @@ const submit = async () => {
   saving.value = true;
   try {
     await axios.post(baseAPI + "admin/dot-giam-gia/add", data);
-    try {
-      localStorage.setItem('polyshoes_pos_sync_signal', String(Date.now()));
-      localStorage.setItem('polyshoes_discount_updated', String(Date.now()));
-      window.dispatchEvent(new CustomEvent('polyshoes:discount-changed'));
-    } catch {
-      // Đồng bộ liên tab không khả dụng trong một số môi trường trình duyệt.
-    }
+    notifyPromoChanged({ kind: "discount-event", action: "add", trangThai: true });
     await Swal.fire({
       icon: "success",
       title: "Tạo đợt giảm giá thành công",

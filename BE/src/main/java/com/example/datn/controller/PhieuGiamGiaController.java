@@ -73,7 +73,11 @@ public class PhieuGiamGiaController {
                 row -> (Long) row[0],
                 row -> (Long) row[1]
             ));
+        LocalDateTime now = LocalDateTime.now();
         return phieuGiamGiaRepository.findAll().stream()
+            .filter(p -> Boolean.TRUE.equals(p.getTrangThai()))
+            .filter(p -> p.getNgayBatDau() == null || !now.isBefore(p.getNgayBatDau()))
+            .filter(p -> p.getNgayKetThuc() == null || !now.isAfter(p.getNgayKetThuc()))
             .map(p -> new PhieuSuDungCuaToiDTO(
                 p.getId(),
                 p.getMaPhieuGiamGia(),

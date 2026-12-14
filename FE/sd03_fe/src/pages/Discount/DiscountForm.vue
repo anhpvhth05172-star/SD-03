@@ -4,6 +4,7 @@ import axios from "axios";
 import Swal from "sweetalert2";
 import { useRouter } from "vue-router";
 import SearchableSelect from "@/components/SearchableSelect.vue";
+import { notifyPromoChanged } from "@/utils/promoSync";
 
 const router = useRouter();
 const baseAPI = inject("baseAPI");
@@ -247,6 +248,7 @@ const submit = async () => {
   saving.value = true;
   try {
     await axios.post(baseAPI + "admin/phieu-giam-gia/add", data);
+    notifyPromoChanged({ kind: "voucher", action: "add", trangThai: true });
     await Swal.fire({
       icon: "success",
       title: "Tạo phiếu giảm giá thành công",

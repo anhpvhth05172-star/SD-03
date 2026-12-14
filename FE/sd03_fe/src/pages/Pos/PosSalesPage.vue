@@ -14,6 +14,7 @@ import PaginationBar from '@/components/PaginationBar.vue'
 
 import { getUser, dangXuat } from '@/utils/auth'
 import { datVaiTro, vaiTroHienTai, laAdmin } from '@/utils/session'
+import { PROMO_SYNC_CHANNEL_NAME } from '@/utils/promoSync'
 
 const API_BASE = '/api/v1'
 
@@ -333,6 +334,7 @@ let isRestoringOrders = false
 const allProducts = ref([])
 const allCustomers = ref([])
 const allVouchers = ref([])
+const hasLoadedVouchers = ref(false)
 const allEmployees = ref([])
 const allPaymentMethods = ref([])
 const isLoadingData = ref(false)
@@ -840,6 +842,19 @@ const openCustomerDisplay = () => {
 watch([currentOrder, activeOrderIndex, subTotal, discountAmount, finalTotal], () => {
   broadcastActiveOrder()
 }, { deep: true })
+
+const extractItemDiscountPercent = (item) => {
+  if (!item) return 0
+  if (item.phanTramGiam !== null && item.phanTramGiam !== undefined && item.phanTramGiam !== '') {
+    const n = parseFloat(String(item.phanTramGiam).replace(/[^0-9.-]+/g, ''))
+    if (!Number.isNaN(n) && n > 0) return Math.round(n)
+  }
+  if (item.discount && item.discount !== '-') {
+    const n = parseFloat(String(item.discount).replace(/[^0-9.-]+/g, ''))
+    if (!Number.isNaN(n) && n > 0) return Math.round(Math.abs(n))
+  }
+  return 0
+}
 
 const getEffectivePrice = (item) => {
   if (item.giaSauGiam !== null && item.giaSauGiam !== undefined) {
@@ -3303,7 +3318,11 @@ const calculateVoucherDiscount = (voucher, currentSubTotal) => {
 
 const isVoucherEligible = (v, order = currentOrder.value) => {
   if (!v || !order) return false
-  if (v.trangThai === false) return false
+  if (v.trangThai === false || v.trangThai === 0 || v.trangThai === 'false') return false
+  if (hasLoadedVouchers.value) {
+    const activeMatch = allVouchers.value.find(av => Number(av.id) === Number(v.id))
+    if (!activeMatch || activeMatch.trangThai !== true) return false
+  }
 
   const custId = order.customer?.id ? Number(order.customer.id) : null
   const isCaNhan = v.phamVi === 'CA_NHAN' || v.scope === 'CA_NHAN'
@@ -3727,22 +3746,53 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
             order.cart.splice(i, 1)
             continue
           }
+
+          // Đồng bộ đợt giảm giá: nếu đợt giảm giá vừa tắt/thay đổi -> cập nhật ngay giá & bỏ badge giảm giá cũ
+          const oldPct = extractItemDiscountPercent(item)
+          const freshPct = extractItemDiscountPercent(freshProd)
+          if (oldPct !== freshPct) {
+            const freshBasePrice = Number(freshProd.price ?? freshProd.giaBan ?? item.originalPrice ?? item.price ?? 0)
+            const freshEffPrice = getEffectivePrice(freshProd)
+            const oldPrice = Number(item.price || 0)
+            item.originalPrice = freshBasePrice
+            item.phanTramGiam = freshPct > 0 ? freshPct : null
+            item.discount = freshPct > 0 ? `-${freshPct}%` : null
+            item.giaSauGiam = freshPct > 0 ? freshEffPrice : null
+            item.price = freshEffPrice
+            if (oldPct > 0 && freshPct === 0) {
+              changes.push(`Đợt giảm giá (-${oldPct}%) của "${item.name}"${orderLabel} đã ngừng hoạt động — giá cập nhật về ${formatVnd(freshEffPrice)}`)
+            } else {
+              changes.push(`Đợt giảm giá của "${item.name}"${orderLabel} thay đổi (${oldPct > 0 ? `-${oldPct}%` : '0%'} → ${freshPct > 0 ? `-${freshPct}%` : '0%'}, ${formatVnd(oldPrice)} → ${formatVnd(freshEffPrice)})`)
+            }
+          }
         }
       }
 
       const activeProducts = rawProducts.filter(p => p.trangThai !== false)
       setServerProductsList(activeProducts)
+      try {
+        sessionStorage.setItem('pos_products_cache', JSON.stringify(activeProducts))
+      } catch { }
     }
 
     if (formRes.status === 'fulfilled' && formRes.value?.data) {
       const d = formRes.value.data
       allCustomers.value = d.khachHangs || []
       const rawVouchers = d.phieuGiamGias || []
-      allVouchers.value = rawVouchers.filter(v => v.trangThai !== false)
+      hasLoadedVouchers.value = true
+      allVouchers.value = rawVouchers.filter(v => v.trangThai === true)
 
       const now = new Date()
       for (const order of pendingOrders.value) {
-        if (!order.selectedVoucher) continue
+        if (!order.selectedVoucher) {
+          if (!order.userRemovedVoucher && Array.isArray(order.cart) && order.cart.length > 0) {
+            const best = getBestVoucherForOrder(order)
+            if (best?.voucher) {
+              order.selectedVoucher = best.voucher
+            }
+          }
+          continue
+        }
         const oldV = order.selectedVoucher
         const vCode = oldV.ma || oldV.maPhieuGiamGia || 'Voucher'
         const orderLabel = pendingOrders.value.length > 1 ? ` (${order.title})` : ''
@@ -3761,7 +3811,7 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
         const notAssigned = Boolean(isCaNhan && (!custId || !isVoucherAssignedToCustomer(freshV, custId)))
 
         let voucherInvalidReason = ''
-        if (!freshV || freshV.trangThai === false) {
+        if (!freshV || freshV.trangThai !== true) {
           voucherInvalidReason = `Phiếu giảm giá "${vCode}" đã bị khóa hoặc ngừng hoạt động`
         } else if (alreadyUsed) {
           voucherInvalidReason = `Phiếu giảm giá "${vCode}" khách hàng đã dùng hết lượt`
@@ -3778,9 +3828,9 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
         }
 
         if (voucherInvalidReason) {
+          const tempOrder = { ...order, selectedVoucher: null }
+          const best = !order.userRemovedVoucher ? getBestVoucherForOrder(tempOrder) : null
           if (options.isBeforeCheckout) {
-            const tempOrder = { ...order, selectedVoucher: null }
-            const best = getBestVoucherForOrder(tempOrder)
             if (best && best.voucher && Number(best.voucher.id) !== Number(oldV.id)) {
               const applyBest = await notifyConfirm(
                 'Mã giảm giá đã thay đổi!',
@@ -3794,9 +3844,18 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
                 continue
               }
             }
+            order.selectedVoucher = null
+            changes.push(`Sửa voucher: ${voucherInvalidReason}${orderLabel} và được tự động gỡ`)
+            continue
           }
-          order.selectedVoucher = null
-          changes.push(`Sửa voucher: ${voucherInvalidReason}${orderLabel} và được tự động gỡ`)
+
+          if (best && best.voucher && Number(best.voucher.id) !== Number(oldV.id)) {
+            order.selectedVoucher = best.voucher
+            changes.push(`${voucherInvalidReason}${orderLabel} — tự động chuyển sang mã "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)})`)
+          } else {
+            order.selectedVoucher = null
+            changes.push(`${voucherInvalidReason}${orderLabel} và đã tự động gỡ khỏi đơn`)
+          }
           continue
         }
 
@@ -4608,7 +4667,8 @@ const loadInitialData = async () => {
     if (formRes.status === 'fulfilled' && formRes.value?.data) {
       const d = formRes.value.data
       allCustomers.value = d.khachHangs || []
-      allVouchers.value = (d.phieuGiamGias || []).filter(v => v.trangThai !== false)
+      hasLoadedVouchers.value = true
+      allVouchers.value = (d.phieuGiamGias || []).filter(v => v.trangThai === true)
       allEmployees.value = d.nhanViens || []
       allPaymentMethods.value = d.phuongThucThanhToans || d.phuongThucs || []
       if (d.nhanViens && !hadStaffSnapshot) {
@@ -4708,8 +4768,8 @@ const loadInitialData = async () => {
       fetchAndSyncCustomerAddresses(currentOrder.value.customer, false, false)
     }
 
-    // Nếu quay lại màn hình POS từ các màn quản lý khác (cùng 1 tab), kiểm tra ngay 4 case khó
-    if (restoredOrders || hadStaffSnapshot) {
+    // Luôn đồng bộ lại phiếu giảm giá & đợt giảm giá cho các hóa đơn chờ ngay sau khi tải trang
+    if (restoredOrders || hadStaffSnapshot || pendingOrders.value.length > 0) {
       await validateAndSyncHardCases({ isBeforeCheckout: false, silentToast: false })
     }
   } catch (error) {
@@ -4729,27 +4789,17 @@ const handleWindowClick = (e) => {
 }
 
 let lastFocusFetchTime = 0
+let promoSyncChannel = null
+let promoSyncInterval = null
 
 const handleDiscountChanged = async () => {
-  try {
-    const res = await http.get('/v1/san-pham-chi-tiet?page=0&size=500')
-    if (res && res.data && Array.isArray(res.data.content)) {
-      const activeProds = res.data.content.filter(p => p.trangThai !== false)
-      setServerProductsList(activeProds)
-      try {
-        sessionStorage.setItem('pos_products_cache', JSON.stringify(activeProds))
-      } catch { }
-    }
-  } catch (e) {
-    console.warn('Lỗi tải lại sản phẩm khi đợt giảm giá thay đổi:', e)
-  }
-  validateAndSyncHardCases({ isBeforeCheckout: false, silentToast: false })
+  await validateAndSyncHardCases({ isBeforeCheckout: false, silentToast: false })
 }
 
 const handleWindowFocusOrVisible = () => {
   if (document.visibilityState === 'visible') {
     const now = Date.now()
-    if (now - lastFocusFetchTime > 2000) {
+    if (now - lastFocusFetchTime > 1500) {
       lastFocusFetchTime = now
       handleDiscountChanged()
     }
@@ -4761,6 +4811,7 @@ const handleCrossTabStorageSync = (e) => {
   if (
     e.key === 'polyshoes_pos_sync_signal' ||
     e.key === 'polyshoes_discount_updated' ||
+    e.key === 'polyshoes_voucher_updated' ||
     e.key === 'polyshoes_last_updated_staff' ||
     e.key === 'vaiTroHienTai' ||
     e.key === 'polyshoes_user'
@@ -4787,6 +4838,22 @@ onMounted(async () => {
   window.addEventListener('polyshoes:open-ket-ca', openKetCaModal)
   window.addEventListener('polyshoes:open-mo-ca', openMoCaModal)
   window.addEventListener('polyshoes:discount-changed', handleDiscountChanged)
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      promoSyncChannel = new BroadcastChannel(PROMO_SYNC_CHANNEL_NAME)
+      promoSyncChannel.onmessage = () => {
+        handleDiscountChanged()
+      }
+    }
+  } catch { }
+
+  // Tự động kiểm tra ngầm mỗi 5 giây khi màn hình POS đang mở để đồng bộ ngay cả khác trình duyệt/máy
+  promoSyncInterval = setInterval(() => {
+    if (document.visibilityState === 'visible' && !isProcessingCheckout.value) {
+      validateAndSyncHardCases({ isBeforeCheckout: false, silentToast: false })
+    }
+  }, 5000)
 })
 
 onUnmounted(() => {
@@ -4799,6 +4866,14 @@ onUnmounted(() => {
   window.removeEventListener('polyshoes:open-ket-ca', openKetCaModal)
   window.removeEventListener('polyshoes:open-mo-ca', openMoCaModal)
   window.removeEventListener('polyshoes:discount-changed', handleDiscountChanged)
+  if (promoSyncChannel) {
+    try { promoSyncChannel.close() } catch { }
+    promoSyncChannel = null
+  }
+  if (promoSyncInterval) {
+    clearInterval(promoSyncInterval)
+    promoSyncInterval = null
+  }
   stopCameraScanner()
 })
 </script>

@@ -1095,7 +1095,7 @@ onBeforeUnmount(() => {
                     class="btn-status-action btn-sua-don"
                     type="button"
                     :disabled="updatingStatus || isCheDoXem"
-                    :title="isCheDoXem ? 'Chưa mở ca làm việc (chế độ xem)' : 'Chỉnh sửa thông tin đơn hàng (địa chỉ, sản phẩm, phí ship...)'"
+                    :title="isCheDoXem ? 'Chưa mở ca làm việc (chế độ xem)' : 'Chỉnh sửa địa chỉ nhận hàng của đơn hàng'"
                     @click="router.push(`/hoa-don/${data.id}/sua`)"
                   >
                     <span>Chỉnh sửa đơn hàng</span>

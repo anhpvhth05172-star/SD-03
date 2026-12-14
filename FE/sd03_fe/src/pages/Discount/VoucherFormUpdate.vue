@@ -15,6 +15,7 @@ import { useRouter, useRoute } from "vue-router";
 import logo from "@/assets/logo.png";
 import SearchableSelect from "@/components/SearchableSelect.vue";
 import { API_BASE } from "@/api/http";
+import { notifyPromoChanged } from "@/utils/promoSync";
 
 const router = useRouter();
 const route = useRoute();
@@ -31,6 +32,7 @@ const form = reactive({
   percent: null,
   startDate: "",
   endDate: "",
+  status: true,
   productIds: [], // id biến thể (san_pham_chi_tiet)
 });
 
@@ -251,6 +253,7 @@ const loadDetail = async () => {
     form.percent = data.phanTramGiam ?? null;
     form.startDate = toDatetimeLocal(data.ngayBatDau);
     form.endDate = toDatetimeLocal(data.ngayKetThuc);
+    form.status = data.trangThai ?? true;
     originalStartDate.value = form.startDate;
 
     // Backend trả về mảng sanPhams (các biến thể đã chọn)
@@ -413,7 +416,7 @@ const submit = async () => {
     phanTramGiam: form.percent,
     ngayBatDau: toLocalDateTime(form.startDate),
     ngayKetThuc: toLocalDateTime(form.endDate),
-    trangThai: true,
+    trangThai: form.status,
     moTa: null,
     danhSachSanPhamChiTietId: form.productIds,
   };
@@ -421,13 +424,7 @@ const submit = async () => {
   saving.value = true;
   try {
     await axios.put(baseAPI + `admin/dot-giam-gia/update/${form.id}`, data);
-    try {
-      localStorage.setItem('polyshoes_pos_sync_signal', String(Date.now()));
-      localStorage.setItem('polyshoes_discount_updated', String(Date.now()));
-      window.dispatchEvent(new CustomEvent('polyshoes:discount-changed'));
-    } catch {
-      // Đồng bộ liên tab không khả dụng trong một số môi trường trình duyệt.
-    }
+    notifyPromoChanged({ kind: "discount-event", action: "update", id: form.id, trangThai: form.status });
 
     await Swal.fire({
       icon: "success",

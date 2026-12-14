@@ -52,13 +52,52 @@ export const broadcastPopupToDisplay = (popupData) => {
 }
 
 /**
+ * Escape HTML để hiển thị an toàn trong thông báo
+ */
+const escapeHtml = (str) =>
+  String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+
+/**
  * Format string quotes into clean strong tags
  */
 const formatHighlight = (text) => {
   if (!text) return ''
-  return String(text)
+  return escapeHtml(text)
     .replace(/["“]([^"”]+)["”]/g, '<strong>"$1"</strong>')
     .replace(/\n/g, '<br/>')
+}
+
+/**
+ * Format nội dung Toast: tô nổi mã voucher/tên sản phẩm dạng badge & số tiền
+ */
+const formatToastLine = (line) => {
+  if (!line) return ''
+  return escapeHtml(line)
+    .replace(/["“]([^"”]+)["”]/g, '<span class="poly-toast-chip">$1</span>')
+    .replace(/(\d{1,3}(?:[.,]\d{3})+\s?(?:đ|₫|VND))/gi, '<strong class="poly-toast-amount">$1</strong>')
+    .replace(/\n/g, '<br/>')
+}
+
+const formatToastContent = (text) => {
+  if (!text) return ''
+  const parts = String(text)
+    .split(/\s+•\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  if (parts.length <= 1) {
+    return `<div class="poly-toast-desc">${formatToastLine(parts[0] || text)}</div>`
+  }
+
+  return `<div class="poly-toast-list">${parts
+    .map(
+      (item) =>
+        `<div class="poly-toast-item"><span class="poly-toast-dot"></span><span>${formatToastLine(item)}</span></div>`
+    )
+    .join('')}</div>`
 }
 
 /**
@@ -188,26 +227,10 @@ export const notifyError = (title, text = '') => {
 }
 
 /**
- * Hiển thị thông báo Toast góc trên bên phải (không chặn màn hình, không popup modal)
+ * Hiển thị thông báo Toast cảnh báo góc trên bên phải (không chặn màn hình, không mờ nền)
  */
-export const notifyToastWarning = (title, text = '', timer = 2500) => {
-  return Swal.fire({
-    toast: true,
-    position: 'top-end',
-    icon: 'warning',
-    title: title || 'Cảnh báo tồn kho',
-    text: text || '',
-    showConfirmButton: false,
-    timer: timer,
-    timerProgressBar: true,
-    didOpen: (toast) => {
-      toast.addEventListener('mouseenter', Swal.stopTimer)
-      toast.addEventListener('mouseleave', Swal.resumeTimer)
-    },
-    didClose: () => {
-      setTimeout(cleanupSwalResidualDom, 10)
-    }
-  })
+export const notifyToastWarning = (title, text = '', timer = 3500) => {
+  return notifyToast(title || 'Cảnh báo tồn kho', text, 'warning', timer)
 }
 
 /**
@@ -243,18 +266,54 @@ export const notifyWarning = (title, text = '', timer = undefined) => {
   })
 }
 
+const TOAST_ICONS = {
+  success: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20 6 9 17l-5-5"></path>
+    </svg>
+  `,
+  error: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"></circle>
+      <path d="m15 9-6 6"></path>
+      <path d="m9 9 6 6"></path>
+    </svg>
+  `,
+  warning: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"></path>
+      <line x1="12" y1="9" x2="12" y2="13"></line>
+      <line x1="12" y1="17" x2="12.01" y2="17"></line>
+    </svg>
+  `,
+  info: `
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"></circle>
+      <line x1="12" y1="16" x2="12" y2="12"></line>
+      <line x1="12" y1="8" x2="12.01" y2="8"></line>
+    </svg>
+  `
+}
+
 /**
  * Hiển thị thông báo dạng Toast ở góc trên bên phải (không modal popup, không nút xác nhận)
  */
-export const notifyToast = (title, text = '', type = 'warning', timer = 2500) => {
-  const icon = MINIMAL_ICONS[type] || MINIMAL_ICONS.warning
+export const notifyToast = (title, text = '', type = 'warning', timer = 3200) => {
+  const safeType = TOAST_ICONS[type] ? type : 'warning'
+  const iconSvg = TOAST_ICONS[safeType]
   const contentHtml = `
-    <div style="display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 2px 4px;">
-      <div style="flex-shrink: 0; margin-top: 1px;">${icon}</div>
-      <div style="flex: 1;">
-        <div style="font-weight: 700; font-size: 13.5px; color: #1e293b; line-height: 1.3;">${formatHighlight(title)}</div>
-        ${text ? `<div style="font-size: 12px; color: #64748b; margin-top: 3px; line-height: 1.35;">${formatHighlight(text)}</div>` : ''}
+    <div class="poly-toast-body">
+      <div class="poly-toast-icon is-${safeType}">${iconSvg}</div>
+      <div class="poly-toast-content">
+        <div class="poly-toast-title">${escapeHtml(title || 'Thông báo')}</div>
+        ${text ? formatToastContent(text) : ''}
       </div>
+      <button type="button" class="poly-toast-close" aria-label="Đóng thông báo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="18" y1="6" x2="6" y2="18"></line>
+          <line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
     </div>
   `
 
@@ -266,13 +325,31 @@ export const notifyToast = (title, text = '', type = 'warning', timer = 2500) =>
     timer: timer,
     timerProgressBar: true,
     backdrop: false,
+    showClass: {
+      popup: 'poly-toast-enter',
+      backdrop: '',
+      icon: ''
+    },
+    hideClass: {
+      popup: '',
+      backdrop: '',
+      icon: ''
+    },
+    returnFocus: false,
     customClass: {
-      popup: 'custom-swal-toast-top-end',
+      popup: `custom-swal-toast-top-end is-toast-${safeType}`,
       container: 'custom-swal-toast-container'
     },
     didOpen: (toast) => {
       toast.addEventListener('mouseenter', Swal.stopTimer)
       toast.addEventListener('mouseleave', Swal.resumeTimer)
+      const closeBtn = toast.querySelector('.poly-toast-close')
+      if (closeBtn) {
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation()
+          Swal.close()
+        })
+      }
     },
     didClose: () => {
       setTimeout(cleanupSwalResidualDom, 10)

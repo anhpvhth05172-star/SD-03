@@ -4,6 +4,7 @@ import { inject, onMounted, ref } from "vue";
 import Swal from "sweetalert2";
 import PaginationBar from "@/components/PaginationBar.vue";
 import SearchableSelect from "@/components/SearchableSelect.vue";
+import { notifyPromoChanged } from "@/utils/promoSync";
 
 const apiDiscountEvent = inject("baseAPI");
 
@@ -147,13 +148,11 @@ const toggleStatus = async (item) => {
       apiDiscountEvent + `admin/dot-giam-gia/change-status/${item.id}`,
       { trangThai: newStatus },
     );
-    try {
-      localStorage.setItem('polyshoes_pos_sync_signal', String(Date.now()));
-      localStorage.setItem('polyshoes_discount_updated', String(Date.now()));
-      window.dispatchEvent(new CustomEvent('polyshoes:discount-changed'));
-    } catch {
-      // Đồng bộ liên tab không khả dụng trong một số môi trường trình duyệt.
-    }
+    notifyPromoChanged({
+      kind: "discount-event",
+      id: item.id,
+      trangThai: typeof res.data?.trangThai === "boolean" ? res.data.trangThai : newStatus,
+    });
 
     // Lấy trạng thái thật từ back-end
     if (typeof res.data?.trangThai === "boolean") {
