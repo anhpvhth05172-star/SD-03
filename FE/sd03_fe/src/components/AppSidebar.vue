@@ -127,15 +127,37 @@ const toggle = (item) => {
   openState.value = { ...openState.value, [item.path]: !(openState.value[item.path] ?? auto) }
 }
 
+const DISPLAY_HEARTBEAT_KEY = 'polyshoes_customer_display_heartbeat'
+const DISPLAY_HEARTBEAT_TTL_MS = 4000
+
+const isCustomerDisplayAlreadyOpen = () => {
+  try {
+    if (window.__polyshoesCustomerDisplayWin && !window.__polyshoesCustomerDisplayWin.closed) {
+      return true
+    }
+  } catch {}
+  try {
+    const ts = Number(localStorage.getItem(DISPLAY_HEARTBEAT_KEY) || 0)
+    if (ts > 0 && Date.now() - ts < DISPLAY_HEARTBEAT_TTL_MS) {
+      return true
+    }
+  } catch {}
+  return false
+}
+
 const onNavItemClick = (item) => {
   if (item?.path === '/admin/ban-hang') {
+    if (isCustomerDisplayAlreadyOpen()) return
     try {
       const win = window.open(
         '/man-hinh-khach',
         'PolyShoesCustomerDisplay',
         'width=1280,height=800,menubar=no,toolbar=no,location=no,status=no',
       )
-      if (win && typeof win.focus === 'function') win.focus()
+      if (win) {
+        window.__polyshoesCustomerDisplayWin = win
+        if (typeof win.focus === 'function') win.focus()
+      }
     } catch {}
   }
 }

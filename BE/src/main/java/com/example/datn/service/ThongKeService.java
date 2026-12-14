@@ -87,6 +87,16 @@ public class ThongKeService {
         return tien == null ? BigDecimal.ZERO : tien;
     }
 
+    /** Doanh thu đơn hàng không bao gồm phí vận chuyển. */
+    private static BigDecimal doanhThuKhongShipBD(BigDecimal tienSauGiamGia, BigDecimal phiVanChuyen) {
+        BigDecimal net = giaTriBigDecimal(tienSauGiamGia).subtract(giaTriBigDecimal(phiVanChuyen));
+        return net.compareTo(BigDecimal.ZERO) > 0 ? net : BigDecimal.ZERO;
+    }
+
+    private static long doanhThuKhongShip(BigDecimal tienSauGiamGia, BigDecimal phiVanChuyen) {
+        return doanhThuKhongShipBD(tienSauGiamGia, phiVanChuyen).longValue();
+    }
+
     private static void kiemTraKhoangNgay(LocalDate tu, LocalDate den) {
         if (tu == null || den == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vui lòng chọn đầy đủ từ ngày và đến ngày");
@@ -171,20 +181,20 @@ public class ThongKeService {
 
         long doanhThu = hoaDons.stream()
             .filter(h -> idDaThanhToan.contains(h.id()))
-            .mapToLong(h -> giaTriTien(h.tienSauGiamGia()))
+            .mapToLong(h -> doanhThuKhongShip(h.tienSauGiamGia(), h.phiVanChuyen()))
             .sum();
 
         long tienMat = hoaDons.stream()
             .filter(h -> idDaThanhToan.contains(h.id()))
             .filter(h -> laTienMat(h.maHinhThuc()))
-            .mapToLong(h -> giaTriTien(h.tienSauGiamGia()))
+            .mapToLong(h -> doanhThuKhongShip(h.tienSauGiamGia(), h.phiVanChuyen()))
             .sum();
 
         long tienChuyenKhoan = Math.max(0, doanhThu - tienMat);
 
         long doanhThuDuKien = hoaDons.stream()
             .filter(h -> idHopLe.contains(h.id()))
-            .mapToLong(h -> giaTriTien(h.tienSauGiamGia()))
+            .mapToLong(h -> doanhThuKhongShip(h.tienSauGiamGia(), h.phiVanChuyen()))
             .sum();
 
         long soDon = idHopLe.size();
@@ -279,7 +289,10 @@ public class ThongKeService {
                 continue;
             }
             BigDecimal tyTrong = tienThuongHieu.divide(tongTien, 10, RoundingMode.HALF_UP);
-            tienMat += giaTriBigDecimal(h.tienSauGiamGia()).multiply(tyTrong).setScale(0, RoundingMode.HALF_UP).longValue();
+            tienMat += doanhThuKhongShipBD(h.tienSauGiamGia(), h.phiVanChuyen())
+                .multiply(tyTrong)
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValue();
         }
 
         long aov = soDonDaTra > 0 ? Math.round((double) doanhThu / soDonDaTra) : 0;
@@ -842,7 +855,7 @@ public class ThongKeService {
                 hinhThucDisplay,
                 trangThaiDisplay,
                 trangThaiThanhToan,
-                r.tienSauGiamGia()
+                doanhThuKhongShipBD(r.tienSauGiamGia(), r.phiVanChuyen())
             ));
         }
 

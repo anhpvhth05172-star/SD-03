@@ -85,7 +85,7 @@ const clientLayoutRoute = {
     { path: 'tai-khoan', component: CustomerAccountPage, meta: { title: 'Tài khoản của tôi', canKhach: true } },
     { path: 'gioi-thieu', component: About, meta: { title: 'Giới thiệu' } },
     { path: 'lien-he', component: Contact, meta: { title: 'Liên hệ' } },
-    { path: 'goi-y', name: 'ProductRecommendations', component: ProductRecommendations, meta: { title: 'Gợi ý sản phẩm' } },
+    { path: 'goi-y', name: 'ProductRecommendations', component: ProductRecommendations, meta: { title: 'Quiz gợi ý chọn giày' } },
     { path: 'thanh-toan-vnpay', name: 'ClientVNPayReturn', component: VNPayReturn, meta: { title: 'Kết quả thanh toán VNPay' } },
   ],
 }

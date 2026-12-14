@@ -178,4 +178,45 @@ class DangKyValidationTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessageContaining("không khớp");
     }
+
+    @Test
+    void emailHaiDauChamLienTiep_ThatBai() {
+        DangKyRequest req = dangKyHopLe();
+        req.setEmail("user..dot@gmail.com");
+
+        assertThatThrownBy(() -> service.dangKy(req))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Email không hợp lệ");
+        verify(khachHangRepository, never()).save(any(KhachHang.class));
+    }
+
+    @Test
+    void matKhau127KyTu_DangKyVaDangNhapThanhCong() {
+        mockKhongTrung();
+        String mk127 = "A".repeat(127);
+        DangKyRequest req = dangKyHopLe();
+        req.setMatKhau(mk127);
+        req.setXacNhanMatKhau(mk127);
+
+        KhachHang kh = service.dangKy(req);
+        assertThat(kh.getMatKhau()).startsWith("$s256$");
+
+        when(khachHangRepository.findByEmailOrTenTaiKhoan("nguyenvana")).thenReturn(java.util.Optional.of(kh));
+        when(phienDangNhapRepository.save(any())).thenAnswer(inv -> {
+            com.example.datn.entity.PhienDangNhap p = inv.getArgument(0);
+            p.setId(9L);
+            return p;
+        });
+
+        com.example.datn.dto.Auth.DangNhapRequest loginReq = new com.example.datn.dto.Auth.DangNhapRequest();
+        loginReq.setTaiKhoan("nguyenvana");
+        loginReq.setMatKhau(mk127);
+        assertThat(service.dangNhap(loginReq).getToken()).isNotBlank();
+
+        com.example.datn.dto.Auth.DangNhapRequest wrongReq = new com.example.datn.dto.Auth.DangNhapRequest();
+        wrongReq.setTaiKhoan("nguyenvana");
+        wrongReq.setMatKhau("B".repeat(127));
+        assertThatThrownBy(() -> service.dangNhap(wrongReq))
+            .isInstanceOf(com.example.datn.exception.DangNhapThatBaiException.class);
+    }
 }

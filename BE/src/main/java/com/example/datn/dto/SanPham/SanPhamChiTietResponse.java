@@ -35,6 +35,7 @@ public class SanPhamChiTietResponse {
     private String trangThaiTonKho;
     private String img;
     private LocalDateTime ngayTao;
+    private BigDecimal trongLuong;
 
     // Thuộc tính cấp sản phẩm — dùng để xuất file Excel biến thể
     // theo đúng cột của tệp import sản phẩm (round-trip: xuất → sửa → nhập lại).

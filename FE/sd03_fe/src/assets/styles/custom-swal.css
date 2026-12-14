@@ -240,3 +240,34 @@
   max-width: 380px !important;
   width: auto !important;
 }
+
+.custom-swal-popup.custom-swal-popup-wide,
+.swal2-popup.custom-swal-popup-wide {
+  max-width: 440px !important;
+}
+
+.custom-swal-actions.custom-swal-actions-vertical,
+.swal2-actions.custom-swal-actions-vertical {
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 8px !important;
+}
+
+.custom-swal-deny-btn,
+.swal2-deny {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+  font-size: 0.88rem !important;
+  padding: 8px 18px !important;
+  border: 1px solid #bfdbfe !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.custom-swal-deny-btn:hover,
+.swal2-deny:hover {
+  background: #dbeafe !important;
+  color: #1e40af !important;
+}

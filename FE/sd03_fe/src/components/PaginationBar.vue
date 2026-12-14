@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { buildCompactPages } from '@/utils/pagination'
 
 const props = defineProps({
   page: { type: Number, required: true },
@@ -9,6 +10,7 @@ const props = defineProps({
   from: { type: Number, required: true },
   to: { type: Number, required: true },
   sizes: { type: Array, default: () => [10, 20, 50] },
+  showSizeSelector: { type: Boolean, default: false },
   label: { type: String, default: '' },
 })
 
@@ -19,60 +21,45 @@ const onPage = (p) => {
   emit('change', p)
 }
 
-const pages = computed(() => {
-  const tp = props.totalPages
-  const cur = props.page
-  if (tp <= 7) return Array.from({ length: tp }, (_, i) => i)
-  const set = new Set([0, tp - 1])
-  for (let i = cur - 2; i <= cur + 2; i++) {
-    if (i >= 0 && i < tp) set.add(i)
-  }
-  const sorted = [...set].sort((a, b) => a - b)
-  const out = []
-  let prev = null
-  for (const p of sorted) {
-    if (prev !== null && p - prev > 1) out.push(null)
-    out.push(p)
-    prev = p
-  }
-  return out
-})
+const pages = computed(() => buildCompactPages(props.totalPages, props.page))
 </script>
 
 <template>
   <div class="pagination-bar">
     <span class="pb-info">Hiển thị {{ from }} - {{ to }} / {{ totalElements }}{{ label ? ' ' + label : '' }}</span>
-    <nav class="pb-nav" aria-label="Phân trang">
-      <button class="pb-btn pb-arrow" type="button" :disabled="page <= 0" title="Trang trước" @click="onPage(page - 1)">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M15 18l-6-6 6-6" />
-        </svg>
-      </button>
-      <template v-for="(p, i) in pages" :key="'pb-' + i">
-        <span v-if="p === null" class="pb-ellipsis">…</span>
-        <button
-          v-else
-          class="pb-btn pb-page"
-          :class="{ 'is-active': p === page }"
-          type="button"
-          :aria-current="p === page ? 'page' : undefined"
-          @click="onPage(p)"
-        >
-          {{ p + 1 }}
+    <div class="pb-controls">
+      <nav class="pb-nav" aria-label="Phân trang">
+        <button class="pb-btn pb-arrow" type="button" :disabled="page <= 0" title="Trang trước" @click="onPage(page - 1)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M15 18l-6-6 6-6" />
+          </svg>
         </button>
-      </template>
-      <button
-        class="pb-btn pb-arrow"
-        type="button"
-        :disabled="page >= totalPages - 1"
-        title="Trang sau"
-        @click="onPage(page + 1)"
-      >
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M9 18l6-6-6-6" />
-        </svg>
-      </button>
-    </nav>
+        <template v-for="(p, i) in pages" :key="'pb-' + i">
+          <span v-if="p === null" class="pb-ellipsis">…</span>
+          <button
+            v-else
+            class="pb-btn pb-page"
+            :class="{ 'is-active': p === page }"
+            type="button"
+            :aria-current="p === page ? 'page' : undefined"
+            @click="onPage(p)"
+          >
+            {{ p + 1 }}
+          </button>
+        </template>
+        <button
+          class="pb-btn pb-arrow"
+          type="button"
+          :disabled="page >= totalPages - 1"
+          title="Trang sau"
+          @click="onPage(page + 1)"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18l6-6-6-6" />
+          </svg>
+        </button>
+      </nav>
+    </div>
   </div>
 </template>
 
@@ -92,6 +79,13 @@ const pages = computed(() => {
 .pb-info {
   font-size: 13.5px;
   color: #334155;
+}
+
+.pb-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
 }
 
 .pb-nav {

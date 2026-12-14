@@ -2733,11 +2733,41 @@ input:checked + .toggle-slider:before {
   margin-bottom: 8px;
 }
 
-.pos-cash-input .currency-input {
+.pos-cash-input :deep(.currency-input) {
   height: 44px;
   font-size: 16px;
   font-weight: 800;
   color: #0f172a;
+}
+
+.pos-ship-currency {
+  width: 135px;
+}
+
+.pos-ship-currency :deep(.currency-input) {
+  height: 32px;
+  font-size: 14px;
+  font-weight: 800;
+  padding: 4px 28px 4px 8px;
+  border-radius: 6px;
+}
+
+.pos-shift-currency :deep(.currency-input) {
+  padding-top: 10px;
+  padding-bottom: 10px;
+  padding-left: 14px;
+  font-size: 15px;
+  font-weight: 700;
+  border-radius: 10px;
+}
+
+.pos-shift-currency.is-lg :deep(.currency-input) {
+  font-size: 18px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  padding-left: 16px;
+  color: #1e293b;
+  border-color: #94a3b8;
 }
 
 .cash-label {
@@ -6353,52 +6383,6 @@ input:checked + .toggle-slider:before {
   background: #b91c1c;
   transform: translateY(-1px);
   box-shadow: 0 4px 10px rgba(217, 45, 32, 0.35);
-}
-
-.btn-toggle-auto-pay {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 700;
-  color: #475569;
-  background: #f1f5f9;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  margin-right: auto;
-}
-
-.btn-toggle-auto-pay:hover {
-  background: #e2e8f0;
-  color: #0f172a;
-}
-
-.btn-toggle-auto-pay.active {
-  background: #ecfdf5;
-  border-color: #a7f3d0;
-  color: #059669;
-}
-
-.btn-toggle-auto-pay .auto-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #94a3b8;
-  display: inline-block;
-}
-
-.btn-toggle-auto-pay.active .auto-dot.pulsing {
-  background: #10b981;
-  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.3);
-  animation: posPulse 1.5s infinite;
-}
-
-.tip-dot.pulsing {
-  background: #10b981;
-  animation: posPulse 1.2s infinite;
 }
 
 /* --- MỤC 1, 5, 6: ĐƠN VỪA BÁN, IN LẠI HÓA ĐƠN & CẢNH BÁO TỒN KHO CHÉO --- */

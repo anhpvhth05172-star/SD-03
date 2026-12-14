@@ -2042,3 +2042,44 @@ input:checked + .slider:before {
 .d-none {
   display: none !important;
 }
+
+.product-name-col {
+  max-width: 210px;
+  font-weight: 600;
+  color: #0f172a;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stock-status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.stock-status-pill.stock-in {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.stock-status-pill.stock-low {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.stock-status-pill.stock-out {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.stock-status-pill.stock-stop {
+  background: #f1f5f9;
+  color: #475569;
+}

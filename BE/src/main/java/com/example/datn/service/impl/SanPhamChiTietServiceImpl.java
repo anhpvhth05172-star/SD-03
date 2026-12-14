@@ -44,6 +44,8 @@ import java.util.Map;
 
 import java.util.stream.Collectors;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.Set;
 
@@ -72,6 +74,8 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
     private final com.example.datn.service.HinhAnhCacheService hinhAnhCacheService;
 
     private final GiaService giaService;
+
+    private final com.example.datn.service.GeminiService geminiService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.example.datn.service.PosStockHoldService posStockHoldService;
@@ -212,6 +216,18 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
 
             }
 
+            if (req.getGiaBan().stripTrailingZeros().scale() > 0) {
+
+                throw new IllegalArgumentException("Giá bán biến thể phải là số nguyên hợp lệ");
+
+            }
+
+            if (req.getTrongLuong() != null && (req.getTrongLuong().compareTo(BigDecimal.ZERO) < 0 || req.getTrongLuong().compareTo(new BigDecimal("10000")) > 0)) {
+
+                throw new IllegalArgumentException("Trọng lượng phải từ 0 đến 10,000 gram");
+
+            }
+
 
 
             String comboKey = req.getIdSanPham() + "_" + req.getIdMauSac() + "_" + req.getIdKichCo();
@@ -295,6 +311,8 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
             spct.setSoLuong(req.getSoLuong());
 
             spct.setGiaBan(req.getGiaBan());
+
+            spct.setTrongLuong(req.getTrongLuong());
 
             spct.setTrangThai(req.getTrangThai() != null ? req.getTrangThai() : true);
 
@@ -408,6 +426,12 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
 
             }
 
+            if (req.getGiaBan().stripTrailingZeros().scale() > 0) {
+
+                throw new IllegalArgumentException("Giá bán biến thể phải là số nguyên hợp lệ");
+
+            }
+
             spct.setGiaBan(req.getGiaBan());
 
         }
@@ -469,6 +493,18 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
         if (req.getTrangThai() != null) {
 
             spct.setTrangThai(req.getTrangThai());
+
+        }
+
+        if (req.getTrongLuong() != null) {
+
+            if (req.getTrongLuong().compareTo(BigDecimal.ZERO) < 0 || req.getTrongLuong().compareTo(new BigDecimal("10000")) > 0) {
+
+                throw new IllegalArgumentException("Trọng lượng phải từ 0 đến 10,000 gram");
+
+            }
+
+            spct.setTrongLuong(req.getTrongLuong());
 
         }
 
@@ -595,6 +631,120 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
 
         sanPhamChiTietRepository.delete(item);
 
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Map<String, Object> aiVisualSearch(String imageBase64, String mimeType) {
+        if (imageBase64 == null || imageBase64.isBlank()) {
+            throw new IllegalArgumentException("Vui lòng chọn hình ảnh để tìm kiếm biến thể!");
+        }
+
+        Map<String, Object> aiRaw = geminiService.nhanDienGiayQuaHinhAnh(imageBase64, mimeType);
+        Map<String, Object> ai = aiRaw != null ? aiRaw : Collections.emptyMap();
+
+        String aiTenGoiY = safeTrim(ai.get("tenGoiY"));
+        String aiThuongHieu = safeTrim(ai.get("thuongHieu"));
+        String aiMauSac = safeTrim(ai.get("mauSac"));
+        String aiKieuDang = safeTrim(ai.get("kieuDang"));
+        String aiLoaiGiay = safeTrim(ai.get("loaiGiay"));
+        String aiTuKhoa = safeTrim(ai.get("tuKhoa"));
+
+        List<SanPhamChiTiet> allVariants = sanPhamChiTietRepository.findAllWithDetails();
+        List<ScoredVariant> scored = new ArrayList<>();
+
+        if (allVariants != null) {
+            for (SanPhamChiTiet v : allVariants) {
+                if (v == null || !Boolean.TRUE.equals(v.getTrangThai())) {
+                    continue;
+                }
+                int score = 55;
+                List<String> reasons = new ArrayList<>();
+                SanPham sp = v.getSanPham();
+
+                String spName = sp != null ? safeTrim(sp.getTenSanPham()) : "";
+                if (!spName.isEmpty() && (containsIgnoreCase(spName, aiTenGoiY) || containsIgnoreCase(aiTenGoiY, spName)
+                        || (!aiTuKhoa.isEmpty() && containsIgnoreCase(spName, aiTuKhoa)))) {
+                    score += 15;
+                    reasons.add("Dòng " + spName);
+                }
+
+                String colorName = v.getMauSac() != null ? safeTrim(v.getMauSac().getTenMau()) : "";
+                if (!colorName.isEmpty() && (containsIgnoreCase(colorName, aiMauSac) || containsIgnoreCase(aiMauSac, colorName))) {
+                    score += 15;
+                    reasons.add("Màu " + colorName);
+                }
+
+                String brandName = (sp != null && sp.getThuongHieu() != null) ? safeTrim(sp.getThuongHieu().getTenThuongHieu()) : "";
+                if (!brandName.isEmpty() && (containsIgnoreCase(brandName, aiThuongHieu) || containsIgnoreCase(aiThuongHieu, brandName))) {
+                    score += 6;
+                    reasons.add("Hãng " + brandName);
+                }
+
+                String styleName = (sp != null && sp.getKieuDang() != null) ? safeTrim(sp.getKieuDang().getTenKieuDang()) : "";
+                if (!styleName.isEmpty() && (containsIgnoreCase(styleName, aiKieuDang) || containsIgnoreCase(aiKieuDang, styleName))) {
+                    score += 4;
+                    reasons.add("Dáng " + styleName);
+                }
+
+                String typeName = (sp != null && sp.getLoaiGiay() != null) ? safeTrim(sp.getLoaiGiay().getTenLoaiGiay()) : "";
+                if (!typeName.isEmpty() && (containsIgnoreCase(typeName, aiLoaiGiay) || containsIgnoreCase(aiLoaiGiay, typeName))) {
+                    score += 3;
+                    reasons.add("Loại " + typeName);
+                }
+
+                scored.add(new ScoredVariant(v, Math.min(98, score), reasons.isEmpty() ? "Gợi ý tương đồng từ AI Vision" : String.join(" • ", reasons)));
+            }
+        }
+
+        scored.sort(Comparator.comparingInt(ScoredVariant::score).reversed()
+                .thenComparing(sv -> (sv.variant().getSoLuong() != null && sv.variant().getSoLuong() > 0) ? 0 : 1)
+                .thenComparing(sv -> sv.variant().getId() != null ? sv.variant().getId() : Long.MAX_VALUE));
+
+        List<Map<String, Object>> matchingVariants = new ArrayList<>();
+        for (ScoredVariant sv : scored.stream().limit(8).toList()) {
+            SanPhamChiTietResponse dto = mapToResponse(sv.variant());
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", dto.getId());
+            item.put("idSanPham", dto.getIdSanPham());
+            item.put("maSp", dto.getMaSp());
+            item.put("tenSp", dto.getTenSp());
+            item.put("maCtsp", dto.getMaCtsp());
+            item.put("color", dto.getColor());
+            item.put("size", dto.getSize());
+            item.put("price", dto.getPrice());
+            item.put("stock", dto.getStock());
+            item.put("img", dto.getImg());
+            item.put("matchScore", sv.score());
+            item.put("matchReason", sv.reason());
+            matchingVariants.add(item);
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("tenGoiY", aiTenGoiY.isEmpty() ? "Sneaker" : aiTenGoiY);
+        result.put("thuongHieu", aiThuongHieu.isEmpty() ? "PolyShoes" : aiThuongHieu);
+        result.put("mauSac", aiMauSac.isEmpty() ? "Đa màu" : aiMauSac);
+        result.put("kieuDang", aiKieuDang.isEmpty() ? "Cổ thấp" : aiKieuDang);
+        result.put("loaiGiay", aiLoaiGiay.isEmpty() ? "Sneaker" : aiLoaiGiay);
+        result.put("doiTuong", safeTrim(ai.get("doiTuong")).isEmpty() ? "Unisex" : safeTrim(ai.get("doiTuong")));
+        result.put("tomTat", safeTrim(ai.get("tomTat")));
+        result.put("tuKhoa", aiTuKhoa.isEmpty() ? aiTenGoiY : aiTuKhoa);
+        result.put("matchingVariants", matchingVariants);
+        return result;
+    }
+
+    private static String safeTrim(Object val) {
+        return val == null ? "" : String.valueOf(val).trim();
+    }
+
+    private static boolean containsIgnoreCase(String source, String candidate) {
+        if (source == null || source.isEmpty() || candidate == null || candidate.isEmpty()) {
+            return false;
+        }
+        return source.toLowerCase().contains(candidate.toLowerCase());
+    }
+
+    private record ScoredVariant(SanPhamChiTiet variant, int score, String reason) {
     }
 
 
@@ -796,6 +946,8 @@ public class SanPhamChiTietServiceImpl implements SanPhamChiTietService {
                 .img(imgUrl)
 
                 .ngayTao(spct.getNgayTao())
+
+                .trongLuong(spct.getTrongLuong())
 
                 .tenThuongHieu(sp != null && sp.getThuongHieu() != null ? sp.getThuongHieu().getTenThuongHieu() : null)
 

@@ -672,6 +672,9 @@ public class SanPhamServiceImpl implements SanPhamService {
             if (item.getGiaBan() == null || item.getGiaBan().compareTo(giaMin) < 0 || item.getGiaBan().compareTo(giaMax) > 0) {
                 throw new IllegalArgumentException("Giá bán biến thể phải từ 1.000 VNĐ đến 1.000.000.000 VNĐ");
             }
+            if (item.getGiaBan().stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("Giá bán biến thể phải là số nguyên hợp lệ");
+            }
             if (item.getHinhAnh() != null && !item.getHinhAnh().trim().isEmpty()) {
                 com.example.datn.util.ImageValidator.validateBase64Image(item.getHinhAnh());
             }
@@ -967,16 +970,10 @@ public class SanPhamServiceImpl implements SanPhamService {
 
                 java.math.BigDecimal giaBan;
                 try {
-                    String cleanPrice = giaBanStr.trim().replaceAll("[,\\sđĐ]|VNĐ", "");
-                    if (!cleanPrice.matches("^\\d+(\\.\\d+)?$")) throw new NumberFormatException();
-                    giaBan = new java.math.BigDecimal(cleanPrice);
-                    if (giaBan.compareTo(new java.math.BigDecimal("1000")) < 0
-                            || giaBan.compareTo(new java.math.BigDecimal("1000000000")) > 0) {
-                        throw new NumberFormatException();
-                    }
+                    giaBan = parseExcelGiaBan(giaBanStr);
                 } catch (Exception ex) {
                     result.setSoDongThatBai(result.getSoDongThatBai() + 1);
-                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Giá bán '" + giaBanStr + "' không hợp lệ (từ 1.000 đến 1.000.000.000 VNĐ)");
+                    result.getDanhSachLoi().add("Dòng " + rowNumber + ": Giá bán '" + giaBanStr + "' không hợp lệ (phải là số nguyên từ 1.000 đến 1.000.000.000 VNĐ)");
                     continue;
                 }
 
@@ -1112,6 +1109,35 @@ public class SanPhamServiceImpl implements SanPhamService {
         java.math.BigDecimal giaBan;
         String tinhNang;
         String moTa;
+    }
+
+    /**
+     * Chuẩn hóa và kiểm tra giá bán từ ô Excel (hỗ trợ 500000, 500.000, 1.500.000 VNĐ, 500,000 ₫),
+     * từ chối số thập phân lẻ và ngoài khoảng 1.000 – 1.000.000.000 VNĐ.
+     */
+    public static java.math.BigDecimal parseExcelGiaBan(String giaBanStr) {
+        if (giaBanStr == null || giaBanStr.isBlank()) {
+            throw new IllegalArgumentException("Giá bán không được để trống");
+        }
+        String cleanPrice = giaBanStr.trim()
+                .replaceAll("(?i)[\\s\\u00A0₫đĐ]|VNĐ|VND", "");
+        String integerDigits;
+        if (cleanPrice.matches("^\\d{1,3}(\\.\\d{3})+$")) {
+            integerDigits = cleanPrice.replace(".", "");
+        } else if (cleanPrice.matches("^\\d{1,3}(,\\d{3})+$")) {
+            integerDigits = cleanPrice.replace(",", "");
+        } else if (cleanPrice.matches("^\\d+(\\.0+)?$")) {
+            int dotIdx = cleanPrice.indexOf('.');
+            integerDigits = dotIdx >= 0 ? cleanPrice.substring(0, dotIdx) : cleanPrice;
+        } else {
+            throw new IllegalArgumentException("Giá bán phải là số nguyên hợp lệ");
+        }
+        java.math.BigDecimal giaBan = new java.math.BigDecimal(integerDigits);
+        if (giaBan.compareTo(new java.math.BigDecimal("1000")) < 0
+                || giaBan.compareTo(new java.math.BigDecimal("1000000000")) > 0) {
+            throw new IllegalArgumentException("Giá bán phải từ 1.000 đến 1.000.000.000 VNĐ");
+        }
+        return giaBan;
     }
 
     private String getCellValueAsString(org.apache.poi.ss.usermodel.Cell cell) {

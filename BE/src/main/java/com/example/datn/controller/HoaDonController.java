@@ -1,6 +1,7 @@
 package com.example.datn.controller;
 
 import com.example.datn.dto.SanPham.FormDataResponse;
+import com.example.datn.dto.HoaDon.CapNhatDiaChiRequest;
 import com.example.datn.dto.HoaDon.HoaDonDTO;
 import com.example.datn.dto.HoaDon.HoaDonRequest;
 import com.example.datn.dto.HoaDon.LichSuHoaDonDTO;
@@ -100,6 +101,14 @@ public class HoaDonController {
     @PutMapping("/{id}")
     public HoaDonDTO update(@PathVariable Long id, @RequestBody HoaDonRequest request) {
         return hoaDonService.update(id, request);
+    }
+
+    @PutMapping("/cua-toi/{id}/dia-chi")
+    public HoaDonDTO capNhatDiaChiCuaToi(
+        @PathVariable Long id,
+        @RequestBody(required = false) CapNhatDiaChiRequest request
+    ) {
+        return hoaDonService.capNhatDiaChiCuaToi(id, request != null ? request.getDiaChiNhanHang() : null);
     }
 
     @DeleteMapping("/{id}")

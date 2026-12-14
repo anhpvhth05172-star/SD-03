@@ -13,10 +13,12 @@ public interface DotGiamGiaRepository extends JpaRepository<DotGiamGia, Long> {
 
     @Query("""
                 SELECT d FROM DotGiamGia d
-                WHERE (:ten IS NULL OR LOWER(d.tenDotGiamGia) LIKE LOWER(CONCAT('%', :ten, '%')))
+                WHERE (:ten IS NULL
+                       OR LOWER(d.tenDotGiamGia) LIKE LOWER(CONCAT('%', :ten, '%'))
+                       OR LOWER(d.maDotGiamGia) LIKE LOWER(CONCAT('%', :ten, '%')))
                   AND (:trangThai IS NULL OR d.trangThai = :trangThai)
-                  AND (:from IS NULL OR d.ngayBatDau >= :from)
-                  AND (:to IS NULL OR d.ngayKetThuc < :to)
+                  AND (:from IS NULL OR d.ngayKetThuc >= :from)
+                  AND (:to IS NULL OR d.ngayBatDau < :to)
                 ORDER BY d.id DESC
             """)
     Page<DotGiamGia> search(@Param("ten") String ten,

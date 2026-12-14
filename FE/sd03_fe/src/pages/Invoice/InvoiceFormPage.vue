@@ -10,6 +10,7 @@ import {
 } from '@/api/invoice'
 import { formatVnd, payStatusOf } from '@/utils/format'
 import { notifyError, notifySuccess, notifyWarning } from '@/utils/notify'
+import CurrencyInput from '@/components/CurrencyInput.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -42,7 +43,6 @@ const options = ref({
 const initialData = ref(null)
 const initialTotal = ref(0)
 const initialShippingFee = ref(0)
-const initialPaidAmount = ref(0)
 const isPaidInAdvance = ref(false)
 const initialPaymentMethodName = ref('')
 
@@ -128,22 +128,10 @@ const tienSauGiam = computed(
 
 const lineThanhTien = (line) => (Number(line.soLuong) || 0) * (Number(line.donGia) || 0)
 
-// Chênh lệch phí ship
-const chenhLechPhiShip = computed(() => {
-  if (!isEdit.value) return 0
-  return (Number(form.value.phiVanChuyen) || 0) - initialShippingFee.value
-})
-
 // Chênh lệch tài chính tổng thể
 const chenhLechTongTien = computed(() => {
   if (!isEdit.value) return 0
   return tienSauGiam.value - initialTotal.value
-})
-
-// Chênh lệch đối soát với số tiền đã trả trước
-const chenhLechTraTruoc = computed(() => {
-  if (!isEdit.value) return 0
-  return tienSauGiam.value - initialPaidAmount.value
 })
 
 const dongLoi = computed(() =>
@@ -177,30 +165,59 @@ const onKhachHangChange = () => {
 
 const toNum = (v) => (v === '' || v === null || v === undefined ? null : Number(v))
 
-const buildPayload = () => ({
-  maHoaDon: form.value.maHoaDon.trim(),
-  loaiDon: form.value.loaiDon,
-  phiVanChuyen: Number(form.value.phiVanChuyen) || 0,
-  tenKhachHang: form.value.tenKhachHang.trim() || null,
-  soDienThoaiKhachHang: form.value.soDienThoaiKhachHang.trim() || null,
-  diaChiNhanHang: form.value.diaChiNhanHang.trim() || null,
-  trangThai: form.value.trangThai,
-  ghiChu: form.value.ghiChu.trim() || null,
-  idKhachHang: toNum(form.value.idKhachHang),
-  idNhanVien: toNum(form.value.idNhanVien),
-  idPhuongThucThanhToan: toNum(form.value.idPhuongThucThanhToan),
-  idPhieuGiamGia: toNum(form.value.idPhieuGiamGia),
-  toProvinceId: form.value.toProvinceId || 201,
-  toDistrictId: form.value.toDistrictId || 1,
-  toWardCode: form.value.toWardCode || '001',
-  chiTiet: form.value.chiTiet.map((line) => ({
-    idSanPhamChiTiet: toNum(line.idSanPhamChiTiet),
-    soLuong: Number(line.soLuong),
-    donGia: Number(line.donGia),
-    ghiChu: line.ghiChu ? line.ghiChu.trim() : null,
-    trangThai: true,
-  })),
-})
+const buildPayload = () => {
+  if (isEdit.value && initialData.value) {
+    const goc = initialData.value
+    return {
+      maHoaDon: goc.maHoaDon,
+      loaiDon: goc.loaiDon || form.value.loaiDon,
+      phiVanChuyen: Number(goc.phiVanChuyen ?? 0),
+      tenKhachHang: goc.tenKhachHang || null,
+      soDienThoaiKhachHang: goc.soDienThoaiKhachHang || null,
+      diaChiNhanHang: form.value.diaChiNhanHang.trim() || null,
+      trangThai: goc.trangThai || form.value.trangThai,
+      ghiChu: form.value.ghiChu.trim() || null,
+      idKhachHang: toNum(goc.idKhachHang),
+      idNhanVien: toNum(goc.idNhanVien),
+      idPhuongThucThanhToan: toNum(goc.idPhuongThucThanhToan),
+      idPhieuGiamGia: toNum(goc.idPhieuGiamGia),
+      toProvinceId: goc.toProvinceId ?? form.value.toProvinceId ?? null,
+      toDistrictId: goc.toDistrictId ?? form.value.toDistrictId ?? null,
+      toWardCode: goc.toWardCode ?? (form.value.toWardCode || null),
+      chiTiet: (goc.chiTiet || []).map((c) => ({
+        idSanPhamChiTiet: toNum(c.idSanPhamChiTiet),
+        soLuong: Number(c.soLuong),
+        donGia: Number(c.donGia),
+        ghiChu: c.ghiChu || null,
+        trangThai: true,
+      })),
+    }
+  }
+  return {
+    maHoaDon: form.value.maHoaDon.trim(),
+    loaiDon: form.value.loaiDon,
+    phiVanChuyen: Number(form.value.phiVanChuyen) || 0,
+    tenKhachHang: form.value.tenKhachHang.trim() || null,
+    soDienThoaiKhachHang: form.value.soDienThoaiKhachHang.trim() || null,
+    diaChiNhanHang: form.value.diaChiNhanHang.trim() || null,
+    trangThai: form.value.trangThai,
+    ghiChu: form.value.ghiChu.trim() || null,
+    idKhachHang: toNum(form.value.idKhachHang),
+    idNhanVien: toNum(form.value.idNhanVien),
+    idPhuongThucThanhToan: toNum(form.value.idPhuongThucThanhToan),
+    idPhieuGiamGia: toNum(form.value.idPhieuGiamGia),
+    toProvinceId: form.value.toProvinceId || 201,
+    toDistrictId: form.value.toDistrictId || 1,
+    toWardCode: form.value.toWardCode || '001',
+    chiTiet: form.value.chiTiet.map((line) => ({
+      idSanPhamChiTiet: toNum(line.idSanPhamChiTiet),
+      soLuong: Number(line.soLuong),
+      donGia: Number(line.donGia),
+      ghiChu: line.ghiChu ? line.ghiChu.trim() : null,
+      trangThai: true,
+    })),
+  }
+}
 
 const errors = ref({})
 
@@ -212,6 +229,34 @@ const coKyTuDieuKhien = (s) =>
 
 const validate = () => {
   const e = {}
+  const diaChi = String(form.value.diaChiNhanHang || '').trim()
+  const batBuocDiaChi = isEdit.value
+    ? form.value.loaiDon === 'Online' || Boolean(String(initialData.value?.diaChiNhanHang || '').trim())
+    : form.value.loaiDon === 'Online'
+
+  if (batBuocDiaChi && !diaChi) {
+    e.diaChiNhanHang = isEdit.value
+      ? 'Địa chỉ nhận hàng không được để trống'
+      : 'Đơn online phải có địa chỉ nhận hàng'
+  } else if (diaChi) {
+    if (diaChi.length < 2) {
+      e.diaChiNhanHang = 'Địa chỉ nhận hàng phải có ít nhất 2 ký tự'
+    } else if (diaChi.length > 500) {
+      e.diaChiNhanHang = 'Địa chỉ nhận hàng quá độ dài tối đa (500 ký tự)'
+    } else if (!/^[\p{L}\p{N}\s.,\x2f()-]+$/u.test(diaChi)) {
+      e.diaChiNhanHang = 'Địa chỉ nhận hàng chứa ký tự không hợp lệ'
+    }
+  }
+
+  const ghiChu = String(form.value.ghiChu || '').trim()
+  if (ghiChu.length > 1000) e.ghiChu = 'Ghi chú quá độ dài tối đa (1000 ký tự)'
+  else if (coKyTuDieuKhien(ghiChu)) e.ghiChu = 'Ghi chú chứa ký tự không hợp lệ'
+
+  if (isEdit.value) {
+    errors.value = e
+    return Object.keys(e).length === 0
+  }
+
   const ma = String(form.value.maHoaDon || '').trim()
   if (!ma) e.maHoaDon = 'Mã hóa đơn không được để trống'
   else if (ma.length > 50) e.maHoaDon = 'Mã hóa đơn quá độ dài tối đa (50 ký tự)'
@@ -243,78 +288,78 @@ const validate = () => {
     e.phiVanChuyen = 'Phí vận chuyển không được để trống'
   } else {
     const phi = Number(phiRaw)
-    if (!Number.isFinite(phi)) e.phiVanChuyen = 'Phí vận chuyển chỉ được nhập số'
-    else if (phi < 0) e.phiVanChuyen = 'Phí vận chuyển không được âm'
-  }
-
-  const diaChi = String(form.value.diaChiNhanHang || '').trim()
-  if (form.value.loaiDon === 'Online' && !diaChi) {
-    e.diaChiNhanHang = 'Đơn online phải có địa chỉ nhận hàng'
-  } else if (diaChi) {
-    if (diaChi.length > 500) {
-      e.diaChiNhanHang = 'Địa chỉ nhận hàng quá độ dài tối đa (500 ký tự)'
-    } else if (!/^[\p{L}\p{N}\s.,\x2f-]+$/u.test(diaChi)) {
-      e.diaChiNhanHang = 'Địa chỉ nhận hàng chứa ký tự không hợp lệ'
+    if (!Number.isFinite(phi) || !Number.isInteger(phi)) {
+      e.phiVanChuyen = 'Phí vận chuyển phải là số nguyên hợp lệ'
+    } else if (phi < 0) {
+      e.phiVanChuyen = 'Phí vận chuyển không được âm'
+    } else if (phi > 100000000) {
+      e.phiVanChuyen = 'Phí vận chuyển không được vượt quá 100.000.000đ'
     }
   }
 
-  const ghiChu = String(form.value.ghiChu || '').trim()
-  if (ghiChu.length > 1000) e.ghiChu = 'Ghi chú quá độ dài tối đa (1000 ký tự)'
-  else if (coKyTuDieuKhien(ghiChu)) e.ghiChu = 'Ghi chú chứa ký tự không hợp lệ'
+  if (!form.value.chiTiet.length) {
+    e.chiTiet = 'Vui lòng thêm ít nhất một sản phẩm'
+  } else {
+    const daChon = new Set()
+    const tongTheoSpct = {}
+    form.value.chiTiet.forEach((line, i) => {
+      if (e['dong' + i]) return
+      if (!line.idSanPhamChiTiet) {
+        e['dong' + i] = 'Vui lòng chọn sản phẩm'
+        return
+      }
 
-  if (!isEdit.value) {
-    if (!form.value.chiTiet.length) {
-      e.chiTiet = 'Vui lòng thêm ít nhất một sản phẩm'
-    } else {
-      const daChon = new Set()
-      const tongTheoSpct = {}
-      form.value.chiTiet.forEach((line, i) => {
-        if (e['dong' + i]) return
-        if (!line.idSanPhamChiTiet) {
-          e['dong' + i] = 'Vui lòng chọn sản phẩm'
-          return
-        }
+      const soLuongTrong =
+        line.soLuong === '' || line.soLuong === null || line.soLuong === undefined
+      const soLuong = Number(line.soLuong)
+      if (soLuongTrong || !Number.isInteger(soLuong) || soLuong < 1) {
+        e['dong' + i] = 'Số lượng phải là số nguyên lớn hơn 0'
+        return
+      }
 
-        const soLuongTrong =
-          line.soLuong === '' || line.soLuong === null || line.soLuong === undefined
-        const soLuong = Number(line.soLuong)
-        if (soLuongTrong || !Number.isInteger(soLuong) || soLuong < 1) {
-          e['dong' + i] = 'Số lượng phải là số nguyên lớn hơn 0'
-          return
-        }
+      const donGiaTrong =
+        line.donGia === '' || line.donGia === null || line.donGia === undefined
+      const donGia = Number(line.donGia)
+      if (donGiaTrong) {
+        e['dong' + i] = 'Đơn giá không được để trống'
+        return
+      }
+      if (!Number.isFinite(donGia) || !Number.isInteger(donGia)) {
+        e['dong' + i] = 'Đơn giá phải là số nguyên hợp lệ'
+        return
+      }
+      if (donGia <= 0) {
+        e['dong' + i] = 'Đơn giá phải lớn hơn 0'
+        return
+      }
+      if (donGia > 1000000000) {
+        e['dong' + i] = 'Đơn giá không được vượt quá 1.000.000.000đ'
+        return
+      }
 
-        const donGiaTrong =
-          line.donGia === '' || line.donGia === null || line.donGia === undefined
-        const donGia = Number(line.donGia)
-        if (donGiaTrong || !Number.isFinite(donGia) || donGia <= 0) {
-          e['dong' + i] = 'Đơn giá phải lớn hơn 0'
-          return
-        }
+      const keyDong = `${line.idSanPhamChiTiet}_${donGia}`
+      if (daChon.has(keyDong)) {
+        const sp = spctById.value[line.idSanPhamChiTiet]
+        e['dong' + i] = `Sản phẩm "${sp ? sp.ma : line.idSanPhamChiTiet}" cùng đơn giá đã tồn tại ở dòng trước`
+        return
+      }
+      daChon.add(keyDong)
 
-        const keyDong = `${line.idSanPhamChiTiet}_${donGia}`
-        if (daChon.has(keyDong)) {
-          const sp = spctById.value[line.idSanPhamChiTiet]
-          e['dong' + i] = `Sản phẩm "${sp ? sp.ma : line.idSanPhamChiTiet}" cùng đơn giá đã tồn tại ở dòng trước`
-          return
-        }
-        daChon.add(keyDong)
-
-        const spct = spctById.value[line.idSanPhamChiTiet]
-        if (spct && (spct.trangThai === false || spct.trangThaiSanPham === false)) {
-          e['dong' + i] = `Sản phẩm "${spct.ma}" đã ngừng bán`
-          return
-        }
-        tongTheoSpct[line.idSanPhamChiTiet] = (tongTheoSpct[line.idSanPhamChiTiet] || 0) + soLuong
-        if (
-          spct &&
-          spct.soLuong !== null &&
-          spct.soLuong !== undefined &&
-          tongTheoSpct[line.idSanPhamChiTiet] > Number(spct.soLuong)
-        ) {
-          e['dong' + i] = `Sản phẩm "${spct.ma}" chỉ còn ${spct.soLuong} trong kho`
-        }
-      })
-    }
+      const spct = spctById.value[line.idSanPhamChiTiet]
+      if (spct && (spct.trangThai === false || spct.trangThaiSanPham === false)) {
+        e['dong' + i] = `Sản phẩm "${spct.ma}" đã ngừng bán`
+        return
+      }
+      tongTheoSpct[line.idSanPhamChiTiet] = (tongTheoSpct[line.idSanPhamChiTiet] || 0) + soLuong
+      if (
+        spct &&
+        spct.soLuong !== null &&
+        spct.soLuong !== undefined &&
+        tongTheoSpct[line.idSanPhamChiTiet] > Number(spct.soLuong)
+      ) {
+        e['dong' + i] = `Sản phẩm "${spct.ma}" chỉ còn ${spct.soLuong} trong kho`
+      }
+    })
   }
 
   if (form.value.idKhachHang) {
@@ -406,7 +451,6 @@ onMounted(async () => {
         ptttName.includes('CHUYỂN KHOẢN') ||
         ptttName.includes('TRANSFER')
       isPaidInAdvance.value = isPaidStatus
-      initialPaidAmount.value = isPaidStatus ? initialTotal.value : 0
 
       form.value = {
         maHoaDon: res.maHoaDon,
@@ -492,7 +536,10 @@ onMounted(async () => {
       <!-- 1. THÔNG TIN CÁ NHÂN & ĐỊA CHỈ NHẬN HÀNG -->
       <div class="section-label">
         <span class="sec-num">1</span>
-        THÔNG TIN CÁ NHÂN &amp; ĐỊA CHỈ NHẬN HÀNG
+        <span>THÔNG TIN CÁ NHÂN &amp; ĐỊA CHỈ NHẬN HÀNG</span>
+        <span v-if="isEdit" class="ro-section-badge">
+          Chỉ cho phép sửa địa chỉ nhận hàng và ghi chú khi Chờ xác nhận
+        </span>
       </div>
 
       <div class="form-grid">
@@ -507,6 +554,9 @@ onMounted(async () => {
           <select v-model="form.loaiDon" :disabled="isEdit">
             <option value="Online">Online</option>
             <option value="Tại quầy">Tại quầy</option>
+            <option v-if="form.loaiDon === 'Tại quầy (Giao hàng)'" value="Tại quầy (Giao hàng)">
+              Tại quầy (Giao hàng)
+            </option>
           </select>
           <div v-if="errors.loaiDon" class="field-error">{{ errors.loaiDon }}</div>
         </div>
@@ -519,7 +569,7 @@ onMounted(async () => {
 
         <div class="field">
           <label>Phương thức thanh toán *</label>
-          <select v-model="form.idPhuongThucThanhToan">
+          <select v-model="form.idPhuongThucThanhToan" :disabled="isEdit">
             <option value="">— Không chọn —</option>
             <option
               v-for="p in options.phuongThucThanhToans"
@@ -536,7 +586,7 @@ onMounted(async () => {
 
         <div v-if="form.loaiDon !== 'Online'" class="field">
           <label>Nhân viên phụ trách *</label>
-          <select v-model="form.idNhanVien">
+          <select v-model="form.idNhanVien" :disabled="isEdit">
             <option value="">— Không chọn —</option>
             <option v-for="n in options.nhanViens" :key="n.id" :value="n.id">{{ n.ten }}</option>
           </select>
@@ -545,7 +595,7 @@ onMounted(async () => {
 
         <div class="field">
           <label>Tài khoản khách hàng</label>
-          <select v-model="form.idKhachHang" @change="onKhachHangChange">
+          <select v-model="form.idKhachHang" :disabled="isEdit" @change="onKhachHangChange">
             <option value="">— Khách lẻ / Đặt online —</option>
             <option
               v-for="k in options.khachHangs"
@@ -564,6 +614,8 @@ onMounted(async () => {
           <input
             v-model="form.tenKhachHang"
             type="text"
+            :readonly="isEdit"
+            :disabled="isEdit"
             placeholder="Họ tên người nhận hàng..."
           />
           <div v-if="errors.tenKhachHang" class="field-error">{{ errors.tenKhachHang }}</div>
@@ -574,6 +626,8 @@ onMounted(async () => {
           <input
             v-model="form.soDienThoaiKhachHang"
             type="tel"
+            :readonly="isEdit"
+            :disabled="isEdit"
             placeholder="Số điện thoại nhận hàng (10-11 số)..."
           />
           <div v-if="errors.soDienThoaiKhachHang" class="field-error">
@@ -584,26 +638,24 @@ onMounted(async () => {
         <div class="field">
           <label class="d-flex justify-content-between align-items-center">
             <span>Phí vận chuyển (₫) *</span>
-            <span v-if="isEdit && chenhLechPhiShip !== 0" class="fee-diff-tag" :class="chenhLechPhiShip > 0 ? 'up' : 'down'">
-              {{ chenhLechPhiShip > 0 ? `+${formatVnd(chenhLechPhiShip)}` : `-${formatVnd(Math.abs(chenhLechPhiShip))}` }}
-            </span>
           </label>
-          <input
-            v-model.number="form.phiVanChuyen"
-            type="number"
-            min="0"
-            step="1000"
-            placeholder="Phí vận chuyển..."
+          <CurrencyInput
+            v-model="form.phiVanChuyen"
+            :allow-zero="true"
+            :empty-value="''"
+            :reject-decimal="true"
+            :disabled="isEdit"
+            :has-error="!!errors.phiVanChuyen"
+            align="left"
+            placeholder="Nhập phí vận chuyển..."
+            custom-class="invoice-shipping-currency"
           />
-          <small v-if="isEdit" class="field-hint">
-            Phí gốc: <strong>{{ formatVnd(initialShippingFee) }}</strong> → Phí mới: <strong>{{ formatVnd(form.phiVanChuyen) }}</strong>
-          </small>
           <div v-if="errors.phiVanChuyen" class="field-error">{{ errors.phiVanChuyen }}</div>
         </div>
 
         <div class="field">
           <label>Phiếu giảm giá (Voucher)</label>
-          <select v-model="form.idPhieuGiamGia">
+          <select v-model="form.idPhieuGiamGia" :disabled="isEdit">
             <option value="">— Không áp dụng —</option>
             <option
               v-for="p in options.phieuGiamGias"
@@ -614,7 +666,7 @@ onMounted(async () => {
               {{ p.ten }}{{ p.trangThai === false ? ' (ngừng hoạt động)' : '' }}
             </option>
           </select>
-          <div v-if="errors.idPhieuGiamGia" class="field-error">{{ errors.idPhieuGiamGia }}</div>
+          <div v-if="!isEdit && errors.idPhieuGiamGia" class="field-error">{{ errors.idPhieuGiamGia }}</div>
         </div>
 
         <div class="field field-wide">
@@ -701,13 +753,17 @@ onMounted(async () => {
               </td>
               <td class="col-gia text-end">
                 <span v-if="isEdit" class="ro-price-text">{{ formatVnd(line.donGia) }}</span>
-                <input
+                <CurrencyInput
                   v-else
-                  v-model.number="line.donGia"
-                  type="number"
-                  min="0"
-                  step="1000"
-                  class="input-price"
+                  v-model="line.donGia"
+                  :allow-zero="true"
+                  :empty-value="''"
+                  :reject-decimal="true"
+                  :clearable="false"
+                  :has-error="!!errors['dong' + i]"
+                  align="right"
+                  placeholder="Nhập đơn giá..."
+                  custom-class="invoice-line-currency"
                 />
               </td>
               <td class="col-tt amount text-end">
@@ -738,10 +794,10 @@ onMounted(async () => {
         <li v-for="lo in dongLoi" :key="lo.dong">Dòng {{ lo.dong }}: {{ lo.msg }}</li>
       </ul>
 
-      <!-- 3. ĐỐI SOÁT & XỬ LÝ CHÊNH LỆCH THANH TOÁN (PHỤ PHÍ & HOÀN PHÍ) -->
+      <!-- 3. TÓM TẮT THANH TOÁN -->
       <div class="section-label">
         <span class="sec-num">3</span>
-        ĐỐI SOÁT &amp; XỬ LÝ CHÊNH LỆCH THANH TOÁN (PHỤ PHÍ &amp; HOÀN PHÍ)
+        {{ isEdit ? 'THÔNG TIN THANH TOÁN ĐƠN HÀNG (GIỮ NGUYÊN)' : 'TÓM TẮT THANH TOÁN' }}
       </div>
 
       <div class="finance-panel">
@@ -753,99 +809,30 @@ onMounted(async () => {
           </div>
           <div class="t-row">
             <span>Phí vận chuyển:</span>
-            <div class="d-flex align-items-center gap-1">
-              <strong>{{ formatVnd(form.phiVanChuyen) }}</strong>
-              <small v-if="isEdit && chenhLechPhiShip !== 0" class="fee-diff-mini" :class="chenhLechPhiShip > 0 ? 'up' : 'down'">
-                ({{ chenhLechPhiShip > 0 ? '+' : '' }}{{ formatVnd(chenhLechPhiShip) }})
-              </small>
-            </div>
+            <strong>{{ formatVnd(isEdit ? initialShippingFee : form.phiVanChuyen) }}</strong>
           </div>
           <div class="t-row">
             <span>Giảm giá (Voucher):</span>
-            <span class="t-discount">− {{ formatVnd(giamGia) }}</span>
+            <span class="t-discount">− {{ formatVnd(isEdit ? (initialData?.tienGiam ?? giamGia) : giamGia) }}</span>
           </div>
-          <div v-if="canhbaoPgg" class="t-warning">{{ canhbaoPgg }}</div>
+          <div v-if="!isEdit && canhbaoPgg" class="t-warning">{{ canhbaoPgg }}</div>
 
           <div class="t-row t-final">
-            <span>Tổng thanh toán mới:</span>
-            <span class="t-final-val">{{ formatVnd(tienSauGiam) }}</span>
-          </div>
-
-          <div v-if="isEdit" class="t-row t-initial">
-            <span>Tổng thanh toán cũ:</span>
-            <span class="text-muted">{{ formatVnd(initialTotal) }}</span>
+            <span>{{ isEdit ? 'Tổng thanh toán:' : 'Tổng thanh toán mới:' }}</span>
+            <span class="t-final-val">{{ formatVnd(isEdit ? initialTotal : tienSauGiam) }}</span>
           </div>
         </div>
 
-        <!-- Cột xử lý đối soát Phụ phí / Hoàn phí -->
+        <!-- Ghi chú khóa trường khi sửa địa chỉ -->
         <div v-if="isEdit" class="reconcile-card">
-          <!-- Trường hợp 1: Đơn COD (Chưa thanh toán) -->
-          <div v-if="!isPaidInAdvance" class="reconcile-box cod-box">
-            <div class="rc-head">
-              <span class="rc-badge cod-badge">ĐƠN HÀNG COD (CHƯA THANH TOÁN)</span>
+          <div class="diff-alert diff-alert-neutral">
+            <div class="diff-alert-title">
+              <span class="diff-icon">🔒</span>
+              KHÓA THÔNG TIN ĐƠN HÀNG KHI CHỜ XÁC NHẬN
             </div>
-            <div class="rc-body">
-              <p class="rc-text">
-                Khách hàng chọn thanh toán khi nhận hàng. Khi thay đổi địa chỉ hoặc phí vận chuyển:
-              </p>
-              <div class="rc-highlight">
-                <span>Số tiền thu hộ (COD) shipper cần thu mới là:</span>
-                <strong class="highlight-val">{{ formatVnd(tienSauGiam) }}</strong>
-              </div>
-              <p class="rc-sub">
-                Hệ thống sẽ cập nhật số tiền COD mới cho đơn hàng khi shipper tiến hành giao.
-              </p>
-            </div>
-          </div>
-
-          <!-- Trường hợp 2: Đơn đã thanh toán trước (VNPAY / Chuyển khoản) -->
-          <div v-else class="reconcile-box prepaid-box">
-            <div class="rc-head">
-              <span class="rc-badge prepaid-badge">ĐƠN ĐÃ THANH TOÁN TRƯỚC ({{ initialPaymentMethodName || 'VNPAY' }})</span>
-            </div>
-            <div class="rc-body">
-              <div class="rc-paid-line">
-                <span>Số tiền khách đã thanh toán trước:</span>
-                <strong>{{ formatVnd(initialPaidAmount) }}</strong>
-              </div>
-
-              <!-- TH2a: Phụ phí thu thêm -->
-              <div v-if="chenhLechTraTruoc > 0" class="diff-alert diff-alert-surcharge">
-                <div class="diff-alert-title">
-                  <span class="diff-icon">⚠️</span>
-                  PHÁT SINH PHỤ PHÍ THU THÊM: +{{ formatVnd(chenhLechTraTruoc) }}
-                </div>
-                <p class="diff-desc">
-                  Tổng tiền mới lớn hơn số tiền khách đã thanh toán trước.
-                  <br />
-                  👉 Cần thu thêm phụ phí <strong>{{ formatVnd(chenhLechTraTruoc) }}</strong> bằng hình thức COD khi shipper giao hàng hoặc hướng dẫn khách chuyển khoản bổ sung.
-                </p>
-              </div>
-
-              <!-- TH2b: Hoàn phí cho khách -->
-              <div v-else-if="chenhLechTraTruoc < 0" class="diff-alert diff-alert-refund">
-                <div class="diff-alert-title">
-                  <span class="diff-icon">💳</span>
-                  CỬA HÀNG CẦN HOÀN PHÍ CHO KHÁCH: −{{ formatVnd(Math.abs(chenhLechTraTruoc)) }}
-                </div>
-                <p class="diff-desc">
-                  Tổng tiền mới nhỏ hơn số tiền khách đã thanh toán trước.
-                  <br />
-                  👉 Cửa hàng cần thực hiện hoàn trả lại <strong>{{ formatVnd(Math.abs(chenhLechTraTruoc)) }}</strong> cho khách hàng qua tài khoản ngân hàng.
-                </p>
-              </div>
-
-              <!-- TH2c: Không đổi -->
-              <div v-else class="diff-alert diff-alert-neutral">
-                <div class="diff-alert-title">
-                  <span class="diff-icon">✅</span>
-                  TỔNG TIỀN KHÔNG THAY ĐỔI
-                </div>
-                <p class="diff-desc">
-                  Tổng tiền mới bằng đúng số tiền khách đã thanh toán trước ({{ formatVnd(initialPaidAmount) }}). Không phát sinh phụ phí hay hoàn phí.
-                </p>
-              </div>
-            </div>
+            <p class="diff-desc">
+              Sản phẩm, thông tin khách hàng, phương thức thanh toán, phiếu giảm giá, phí vận chuyển ({{ formatVnd(initialShippingFee) }}) và tổng thanh toán ({{ formatVnd(initialTotal) }}) được giữ nguyên. Chỉ địa chỉ nhận hàng và ghi chú được phép cập nhật.
+            </p>
           </div>
         </div>
       </div>
@@ -1151,7 +1138,9 @@ onMounted(async () => {
   border: 1px solid #bbf7d0;
 }
 
-.field input[readonly] {
+.field input[readonly],
+.field input:disabled,
+.field select:disabled {
   background: #f1f5f9;
   color: #64748b;
   cursor: not-allowed;
@@ -1208,14 +1197,22 @@ onMounted(async () => {
   font-weight: 600;
 }
 
-.input-price {
-  width: 110px;
-  height: 34px;
-  border: 1px solid #cbd5e1;
-  border-radius: 6px;
-  text-align: right;
+.invoice-shipping-currency :deep(.currency-input) {
+  height: 38px;
   font-size: 13px;
-  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.invoice-line-currency {
+  width: 145px;
+  margin-left: auto;
+}
+
+.invoice-line-currency :deep(.currency-input) {
+  height: 34px;
+  font-size: 13px;
+  border-radius: 6px;
+  padding: 0 28px 0 8px;
 }
 
 .col-stt {
@@ -1228,7 +1225,7 @@ onMounted(async () => {
   width: 90px;
 }
 .col-gia {
-  width: 130px;
+  width: 165px;
 }
 .col-tt {
   width: 130px;

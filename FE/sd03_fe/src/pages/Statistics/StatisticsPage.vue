@@ -19,6 +19,7 @@ import {
   fetchSoSanh
 } from '@/api/statistics'
 import BarLineChart from '@/components/charts/BarLineChart.vue'
+import { buildCompactPages } from '@/utils/pagination'
 
 const router = useRouter()
 
@@ -75,7 +76,7 @@ const filterTrangThaiDon = ref('')
 const filterThanhToanDon = ref('')
 const sortDonHang = ref('moiNhat')
 const pageDon = ref(0)
-const sizeDon = ref(5)
+const sizeDon = ref(10)
 
 const donHangList = ref([])
 const sanPhamDaBanList = ref([])
@@ -106,6 +107,8 @@ const taiChiTietKpi = async () => {
       let kpiType = 'ALL_VALID'
       if (activeKpi.value === 'DOANH_THU_THUC_TE') kpiType = 'DOANH_THU_THUC_TE'
       else if (activeKpi.value === 'DOANH_THU_DU_KIEN') kpiType = 'DOANH_THU_DU_KIEN'
+      else if (activeKpi.value === 'TIEN_MAT') kpiType = 'TIEN_MAT'
+      else if (activeKpi.value === 'CHUYEN_KHOAN') kpiType = 'CHUYEN_KHOAN'
       else if (activeKpi.value === 'TIEN_MAT_CHUYEN_KHOAN') kpiType = 'ALL_VALID'
       else if (activeKpi.value === 'TONG_DON_HANG') kpiType = 'ALL_VALID'
 
@@ -217,33 +220,9 @@ const sanPhamDaBanTrang = computed(() => {
   return sanPhamDaBanLoc.value.slice(start, start + sizeDon.value)
 })
 
-/* Thuật toán phân trang thông minh với dấu ba chấm (...) chống tràn nút khi nhiều trang */
-const tinhDanhSachTrang = (totalPages, currentPage) => {
-  const tp = Number(totalPages) || 1
-  const cur = (Number(currentPage) || 0) + 1
-  if (tp <= 7) return Array.from({ length: tp }, (_, i) => i + 1)
-  const set = new Set([1, tp])
-  for (let i = Math.max(1, cur - 1); i <= Math.min(tp, cur + 1); i++) {
-    set.add(i)
-  }
-  if (cur <= 3) {
-    set.add(2)
-    set.add(3)
-  }
-  if (cur >= tp - 2) {
-    set.add(tp - 1)
-    set.add(tp - 2)
-  }
-  const sorted = [...set].sort((a, b) => a - b)
-  const out = []
-  let prev = null
-  for (const p of sorted) {
-    if (prev !== null && p - prev > 1) out.push('...')
-    out.push(p)
-    prev = p
-  }
-  return out
-}
+/* Danh sách trang thu gọn */
+const tinhDanhSachTrang = (totalPages, currentPage) =>
+  buildCompactPages(totalPages, currentPage).map((p) => (p === null ? '...' : p + 1))
 
 const tongTrangKpiHienTai = computed(() => (activeKpi.value === 'SAN_PHAM_DA_BAN' ? tongTrangSpBan.value : tongTrangDon.value))
 const danhSachTrangDon = computed(() => tinhDanhSachTrang(tongTrangKpiHienTai.value, pageDon.value))
@@ -508,16 +487,9 @@ const emailDangGui = ref(false)
 const emailErr = ref('')
 const soSanhMode = ref(false)
 
-const cacNamChon = computed(() => {
-  const hienTai = new Date().getFullYear()
-  const ds = []
-  for (let y = 2020; y <= hienTai; y++) ds.push(y)
-  return ds
-})
-
 const chuyenCheDoSoSanh = () => {
   soSanhMode.value = !soSanhMode.value
-  if (soSanhMode.value) taiSoSanh()
+  if (soSanhMode.value) taiSoSanh(false)
 }
 
 /* ---------------------------------- So sánh & tăng trưởng ---------------------------------- */
@@ -567,21 +539,48 @@ const SS_CHE_DO = [
 ]
 
 const ssDu4Ngay = computed(() =>
-  Boolean(ssThang1.value && ssThang2.value)
+  Boolean(ssTu1.value && ssDen1.value && ssTu2.value && ssDen2.value)
 )
 
-const ssCoTheTai = computed(() => ssCheDo.value !== '2ky' || ssDu4Ngay.value)
-
-const taiSoSanh = async () => {
-  if (!ssCoTheTai.value) {
-    ssData.value = null
-    return
+const taiSoSanh = async (explicit = false) => {
+  if (ssCheDo.value === '2ky') {
+    if (!ssDu4Ngay.value) {
+      ssData.value = null
+      if (explicit) {
+        ssErr.value = 'Chế độ 2 kỳ cần đủ 4 ngày từ ngày/đến ngày của cả 2 kỳ'
+        notifyError('Thiếu thông tin kỳ so sánh', ssErr.value)
+      } else {
+        ssErr.value = ''
+      }
+      return
+    }
+    if (ssTu1.value > ssDen1.value) {
+      ssData.value = null
+      ssErr.value = 'Kỳ 1: từ ngày phải trước hoặc bằng đến ngày'
+      if (explicit) notifyError('Khoảng ngày không hợp lệ', ssErr.value)
+      return
+    }
+    if (ssTu2.value > ssDen2.value) {
+      ssData.value = null
+      ssErr.value = 'Kỳ 2: từ ngày phải trước hoặc bằng đến ngày'
+      if (explicit) notifyError('Khoảng ngày không hợp lệ', ssErr.value)
+      return
+    }
+  } else {
+    const n = Number(ssNam.value)
+    if (!Number.isInteger(n) || n < 2000 || n > 2100) {
+      ssData.value = null
+      ssErr.value = `Năm không hợp lệ: ${ssNam.value ?? ''} (chỉ chấp nhận từ 2000 đến 2100)`
+      if (explicit) notifyError('Năm không hợp lệ', ssErr.value)
+      return
+    }
   }
+
   ssDangTai.value = true
   ssErr.value = ''
   try {
     const params = { cheDo: ssCheDo.value }
-    if (ssCheDo.value !== '2ky') params.nam = ssNam.value
+    if (ssCheDo.value !== '2ky') params.nam = Number(ssNam.value)
     if (ssCheDo.value === '2ky') {
       params.tu1 = ssTu1.value
       params.den1 = ssDen1.value
@@ -614,18 +613,23 @@ const datLaiSoSanh = () => {
 }
 
 let ssTimer = null
-watch([ssCheDo, ssNam, thuongHieuChon], () => {
-  if (soSanhMode.value) taiSoSanh()
+watch([ssCheDo, thuongHieuChon], () => {
+  if (soSanhMode.value) taiSoSanh(false)
+})
+watch(ssNam, () => {
+  if (!soSanhMode.value || ssCheDo.value === '2ky') return
+  clearTimeout(ssTimer)
+  ssTimer = setTimeout(() => taiSoSanh(false), 350)
 })
 watch(ssKeyword, () => {
   if (!soSanhMode.value) return
   clearTimeout(ssTimer)
-  ssTimer = setTimeout(() => taiSoSanh(), 400)
+  ssTimer = setTimeout(() => taiSoSanh(false), 400)
 })
 watch([ssTu1, ssDen1, ssTu2, ssDen2], () => {
   if (!soSanhMode.value || ssCheDo.value !== '2ky') return
   clearTimeout(ssTimer)
-  ssTimer = setTimeout(() => taiSoSanh(), 400)
+  ssTimer = setTimeout(() => taiSoSanh(false), 400)
 })
 
 const ssKy = computed(() => ssData.value?.ky || [])
@@ -675,7 +679,7 @@ const layTangTruongLabel = (tt) => {
 }
 
 const xuatSoSanh = async () => {
-  if (!ssKy.value.length) {
+  if ((ssCheDo.value === '2ky' && !ssDu4Ngay.value) || !ssKy.value.length) {
     notifyError('Không có dữ liệu để xuất')
     return
   }
@@ -884,7 +888,7 @@ onMounted(async () => {
         </template>
         <template v-else>
           <h1 class="page-title">Thống kê doanh thu</h1>
-          <p class="page-subtitle">Tổng hợp kinh doanh, phân tích sản phẩm và theo dõi tăng trưởng bán hàng</p>
+          <p class="page-subtitle">Tổng hợp kinh doanh, phân tích sản phẩm và theo dõi tăng trưởng bán hàng (doanh thu không bao gồm phí vận chuyển)</p>
         </template>
       </div>
       <div class="page-header-actions">
@@ -995,11 +999,18 @@ onMounted(async () => {
     <!-- 2. HÀNG 6 THẺ KPI -->
     <div class="kpi-grid kpi-grid-6">
       <!-- Card 1: Doanh thu dự kiến -->
-      <div class="kpi-card kpi-amber is-static">
+      <div
+        class="kpi-card kpi-amber"
+        :class="{ 'is-active': activeKpi === 'DOANH_THU_DU_KIEN' }"
+        @click="toggleKpi('DOANH_THU_DU_KIEN')"
+      >
         <div class="kpi-top">
           <div class="kpi-icon icon-amber">
             <i class="bi bi-clock-history"></i>
           </div>
+          <button type="button" class="kpi-toggle-btn">
+            <i class="bi" :class="activeKpi === 'DOANH_THU_DU_KIEN' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+          </button>
         </div>
         <div class="kpi-body">
           <div class="kpi-value text-amber">{{ formatVnd(tongQuanData.doanhThuDuKien) }}</div>
@@ -1008,11 +1019,18 @@ onMounted(async () => {
       </div>
 
       <!-- Card 2: Doanh thu thực tế -->
-      <div class="kpi-card kpi-green is-static">
+      <div
+        class="kpi-card kpi-green"
+        :class="{ 'is-active': activeKpi === 'DOANH_THU_THUC_TE' }"
+        @click="toggleKpi('DOANH_THU_THUC_TE')"
+      >
         <div class="kpi-top">
           <div class="kpi-icon icon-green">
             <i class="bi bi-graph-up-arrow"></i>
           </div>
+          <button type="button" class="kpi-toggle-btn">
+            <i class="bi" :class="activeKpi === 'DOANH_THU_THUC_TE' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+          </button>
         </div>
         <div class="kpi-body">
           <div class="kpi-value text-green">{{ formatVnd(tongQuanData.doanhThu) }}</div>
@@ -1021,11 +1039,18 @@ onMounted(async () => {
       </div>
 
       <!-- Card 3: Tiền mặt -->
-      <div class="kpi-card kpi-blue is-static">
+      <div
+        class="kpi-card kpi-blue"
+        :class="{ 'is-active': activeKpi === 'TIEN_MAT' }"
+        @click="toggleKpi('TIEN_MAT')"
+      >
         <div class="kpi-top">
           <div class="kpi-icon icon-blue">
             <i class="bi bi-cash"></i>
           </div>
+          <button type="button" class="kpi-toggle-btn">
+            <i class="bi" :class="activeKpi === 'TIEN_MAT' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+          </button>
         </div>
         <div class="kpi-body">
           <div class="kpi-value text-blue">{{ formatVnd(tongQuanData.tienMat) }}</div>
@@ -1034,11 +1059,18 @@ onMounted(async () => {
       </div>
 
       <!-- Card 4: Chuyển khoản -->
-      <div class="kpi-card kpi-blue is-static">
+      <div
+        class="kpi-card kpi-blue"
+        :class="{ 'is-active': activeKpi === 'CHUYEN_KHOAN' }"
+        @click="toggleKpi('CHUYEN_KHOAN')"
+      >
         <div class="kpi-top">
           <div class="kpi-icon icon-blue">
             <i class="bi bi-credit-card"></i>
           </div>
+          <button type="button" class="kpi-toggle-btn">
+            <i class="bi" :class="activeKpi === 'CHUYEN_KHOAN' ? 'bi-chevron-up' : 'bi-chevron-down'"></i>
+          </button>
         </div>
         <div class="kpi-body">
           <div class="kpi-value text-blue">{{ formatVnd(tongQuanData.tienChuyenKhoan) }}</div>
@@ -1090,6 +1122,8 @@ onMounted(async () => {
             <template v-if="activeKpi === 'TONG_DON_HANG'">Danh sách tất cả đơn hàng</template>
             <template v-else-if="activeKpi === 'DOANH_THU_THUC_TE'">Chi tiết doanh thu thực tế</template>
             <template v-else-if="activeKpi === 'DOANH_THU_DU_KIEN'">Chi tiết doanh thu dự kiến</template>
+            <template v-else-if="activeKpi === 'TIEN_MAT'">Chi tiết doanh thu tiền mặt</template>
+            <template v-else-if="activeKpi === 'CHUYEN_KHOAN'">Chi tiết doanh thu chuyển khoản</template>
             <template v-else-if="activeKpi === 'TIEN_MAT_CHUYEN_KHOAN'">Chi tiết tiền mặt &amp; chuyển khoản</template>
             <template v-else-if="activeKpi === 'SAN_PHAM_DA_BAN'">Chi tiết sản phẩm đã bán</template>
           </h3>
@@ -1226,7 +1260,7 @@ onMounted(async () => {
               <th>HÌNH THỨC TT</th>
               <th>TRẠNG THÁI</th>
               <th>THANH TOÁN</th>
-              <th class="text-end">THÀNH TIỀN</th>
+              <th class="text-end" title="Doanh thu đơn hàng chưa bao gồm phí vận chuyển">THÀNH TIỀN</th>
               <th class="text-center" style="width: 90px; white-space: nowrap;">THAO TÁC</th>
             </tr>
           </thead>
@@ -1402,14 +1436,6 @@ onMounted(async () => {
           >
             ›
           </button>
-        </div>
-
-        <div class="pagination-size-select">
-          <select v-model="sizeDon" class="form-select form-select-sm" @change="pageDon = 0">
-            <option :value="5">Hiển thị 5 bản ghi / trang</option>
-            <option :value="10">Hiển thị 10 bản ghi / trang</option>
-            <option :value="20">Hiển thị 20 bản ghi / trang</option>
-          </select>
         </div>
       </div>
     </div>
@@ -1691,14 +1717,6 @@ onMounted(async () => {
             ›
           </button>
         </div>
-
-        <div class="pagination-size-select">
-          <select v-model="sizeBangSp" class="form-select form-select-sm" @change="pageBangSp = 0">
-            <option :value="10">Hiển thị 10 bản ghi / trang</option>
-            <option :value="20">Hiển thị 20 bản ghi / trang</option>
-            <option :value="50">Hiển thị 50 bản ghi / trang</option>
-          </select>
-        </div>
       </div>
     </div>
     </template>
@@ -1729,9 +1747,15 @@ onMounted(async () => {
         <div class="filter-inputs-grid">
           <div class="filter-input-col" v-if="ssCheDo !== '2ky'">
             <label class="filter-label">NĂM SO SÁNH</label>
-            <select v-model="ssNam" class="form-select">
-              <option v-for="y in cacNamChon" :key="y" :value="y">{{ y }}</option>
-            </select>
+            <input
+              type="number"
+              v-model.number="ssNam"
+              min="2000"
+              max="2100"
+              placeholder="2000 - 2100"
+              class="form-control"
+              @keyup.enter="taiSoSanh(true)"
+            />
           </div>
 
           <template v-if="ssCheDo === '2ky'">
@@ -1742,6 +1766,22 @@ onMounted(async () => {
             <div class="filter-input-col">
               <label class="filter-label">KỲ 2: CHỌN THÁNG</label>
               <input type="month" v-model="ssThang2" class="form-control" />
+            </div>
+            <div class="filter-input-col">
+              <label class="filter-label">TỪ NGÀY KỲ 1</label>
+              <input type="date" v-model="ssTu1" class="form-control" />
+            </div>
+            <div class="filter-input-col">
+              <label class="filter-label">ĐẾN NGÀY KỲ 1</label>
+              <input type="date" v-model="ssDen1" class="form-control" />
+            </div>
+            <div class="filter-input-col">
+              <label class="filter-label">TỪ NGÀY KỲ 2</label>
+              <input type="date" v-model="ssTu2" class="form-control" />
+            </div>
+            <div class="filter-input-col">
+              <label class="filter-label">ĐẾN NGÀY KỲ 2</label>
+              <input type="date" v-model="ssDen2" class="form-control" />
             </div>
           </template>
 
@@ -1762,7 +1802,7 @@ onMounted(async () => {
                 type="text"
                 class="form-control ps-4"
                 placeholder="Tìm theo tên / mã sản phẩm..."
-                @keyup.enter="taiSoSanh"
+                @keyup.enter="taiSoSanh(true)"
               />
             </div>
           </div>
@@ -1770,7 +1810,7 @@ onMounted(async () => {
           <div class="filter-actions-col">
             <label class="filter-label">&nbsp;</label>
             <div class="d-flex gap-2">
-              <button type="button" class="btn-filter-apply" @click="taiSoSanh" title="Áp dụng lọc dữ liệu so sánh">
+              <button type="button" class="btn-filter-apply" @click="taiSoSanh(true)" title="Áp dụng lọc dữ liệu so sánh">
                 <i class="bi bi-funnel-fill"></i>
                 <span>Lọc dữ liệu</span>
               </button>

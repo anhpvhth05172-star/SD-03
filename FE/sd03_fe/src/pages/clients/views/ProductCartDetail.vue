@@ -1,25 +1,113 @@
 <script setup>
-import { ref, onMounted } from "vue";
+import { ref, computed, onMounted } from "vue";
 import { useRoute } from "vue-router";
 import { getOrder, money } from "../store";
-import { getToken } from "@/utils/auth";
+import { updateMyOrderAddress } from "@/api/invoice";
+import { getToken, getUser, isKhachHangDangNhap } from "@/utils/auth";
+import { notifySuccess } from "@/utils/notify";
+
+const ADDRESS_PATTERN = /^[\p{L}\p{N}\s.,\x2f()-]+$/u;
+const STATUS_META = [
+  { match: ["CHO_XAC_NHAN", "CHỜ XÁC NHẬN"], code: "CHO_XAC_NHAN", label: "Chờ xác nhận", badgeClass: "bg-warning-subtle text-warning-emphasis" },
+  { match: ["CHO_THANH_TOAN", "CHỜ THANH TOÁN"], code: "CHO_THANH_TOAN", label: "Chờ thanh toán", badgeClass: "bg-warning-subtle text-warning-emphasis" },
+  { match: ["DA_XAC_NHAN", "ĐÃ XÁC NHẬN"], code: "DA_XAC_NHAN", label: "Đã xác nhận", badgeClass: "bg-info-subtle text-info-emphasis" },
+  { match: ["CHO_GIAO_HANG", "CHO_GIAO", "CHỜ GIAO HÀNG", "CHỜ GIAO"], code: "CHO_GIAO_HANG", label: "Chờ giao hàng", badgeClass: "bg-primary-subtle text-primary" },
+  { match: ["DANG_GIAO_HANG", "DANG_GIAO", "ĐANG GIAO HÀNG", "ĐANG GIAO"], code: "DANG_GIAO", label: "Đang giao hàng", badgeClass: "bg-primary-subtle text-primary" },
+  { match: ["HOAN_THANH", "DA_HOAN_THANH", "HOÀN THÀNH", "ĐÃ HOÀN THÀNH"], code: "HOAN_THANH", label: "Hoàn thành", badgeClass: "bg-success-subtle text-success" },
+  { match: ["DA_HUY", "HUY", "ĐÃ HỦY", "HỦY"], code: "DA_HUY", label: "Đã hủy", badgeClass: "bg-danger-subtle text-danger" },
+];
+
+function normalizeOrderStatus(rawStatus) {
+  const upper = String(rawStatus || "").trim().toUpperCase();
+  const matched = STATUS_META.find((item) => item.match.includes(upper));
+  if (matched) return matched;
+  return {
+    code: upper || "CHO_XAC_NHAN",
+    label: String(rawStatus || "").trim() || "Chờ xác nhận",
+    badgeClass: "bg-secondary-subtle text-secondary",
+  };
+}
 
 const route = useRoute();
 const order = ref(null);
+const editingAddress = ref(false);
+const addressDraft = ref("");
+const addressSaving = ref(false);
+const addressError = ref("");
 
-onMounted(async () => {
-  const local = getOrder(route.params.id);
-  if (local) {
-    order.value = local;
+const canEditAddress = computed(() => {
+  if (!isKhachHangDangNhap() || !order.value?.dbId) return false;
+  if (order.value.statusCode !== "CHO_XAC_NHAN") return false;
+  if (order.value.isOwner) return true;
+  const user = getUser();
+  const myCustomerId = user?.idKhachHang ?? user?.id ?? null;
+  return (
+    myCustomerId != null &&
+    order.value.customerId != null &&
+    String(order.value.customerId) === String(myCustomerId)
+  );
+});
+
+function startEditAddress() {
+  if (!canEditAddress.value) return;
+  const current = String(order.value?.info?.address || "").trim();
+  addressDraft.value = current === "—" ? "" : current;
+  addressError.value = "";
+  editingAddress.value = true;
+}
+
+function cancelEditAddress() {
+  editingAddress.value = false;
+  addressError.value = "";
+  addressDraft.value = "";
+}
+
+async function saveEditedAddress() {
+  if (!canEditAddress.value || addressSaving.value) return;
+  const trimmed = String(addressDraft.value || "").trim();
+  if (!trimmed) {
+    addressError.value = "Địa chỉ nhận hàng không được để trống";
     return;
   }
+  if (trimmed.length < 2) {
+    addressError.value = "Địa chỉ nhận hàng phải có ít nhất 2 ký tự";
+    return;
+  }
+  if (trimmed.length > 500) {
+    addressError.value = "Địa chỉ nhận hàng quá độ dài tối đa (500 ký tự)";
+    return;
+  }
+  if (!ADDRESS_PATTERN.test(trimmed)) {
+    addressError.value = "Địa chỉ nhận hàng chứa ký tự không hợp lệ";
+    return;
+  }
+
+  addressSaving.value = true;
+  addressError.value = "";
+  try {
+    const updated = await updateMyOrderAddress(order.value.dbId, trimmed);
+    if (order.value?.info) {
+      order.value.info.address = String(updated?.diaChiNhanHang || trimmed).trim();
+    }
+    cancelEditAddress();
+    notifySuccess("Đã cập nhật địa chỉ giao hàng");
+  } catch (err) {
+    addressError.value = err?.response?.data?.message || err?.message || "Không thể cập nhật địa chỉ giao hàng";
+  } finally {
+    addressSaving.value = false;
+  }
+}
+
+onMounted(async () => {
   const idOrCode = route.params.id;
   try {
     const t = getToken();
     const headers = t ? { Authorization: `Bearer ${t}` } : {};
     let res = null;
-    if (/^\d+$/.test(idOrCode)) {
+    let loadedFromMyOrders = false;
+    if (isKhachHangDangNhap() && /^\d+$/.test(String(idOrCode || ""))) {
       res = await fetch(`/api/hoa-don/cua-toi/${idOrCode}`, { headers });
+      loadedFromMyOrders = Boolean(res && res.ok);
     }
     if (!res || !res.ok) {
       res = await fetch(`/api/v1/hoa-don/tra-cuu?maHoaDon=${encodeURIComponent(idOrCode)}`);
@@ -27,40 +115,61 @@ onMounted(async () => {
     if (res && res.ok) {
       const rawData = await res.json();
       const data = Array.isArray(rawData) ? rawData[0] : rawData;
-      if (!data) return;
-      const lineItems = (data.chiTiet || []).map(c => ({
-        id: c.id,
-        name: c.tenSanPham,
-        brand: "",
-        size: c.tenKichCo,
-        qty: c.soLuong,
-        price: c.donGia,
-        thanhTien: c.thanhTien,
-        emoji: "👟"
-      }));
-      const computedSubtotal = lineItems.reduce(
-        (s, c) => s + Number(c.thanhTien ?? (Number(c.price || 0) * Number(c.qty || 0))),
-        0,
-      );
-      order.value = {
-        id: data.maHoaDon || data.id,
-        date: data.ngayTao || "—",
-        info: {
-          name: data.tenKhachHang || "—",
-          phone: data.soDienThoaiKhachHang || "—",
-          address: data.diaChiNhanHang || "—",
-          note: data.ghiChu || "",
-          pay: data.tenPhuongThucThanhToan || (data.idPhuongThucThanhToan === 4 ? "vnpay" : "cod"),
-        },
-        items: lineItems,
-        subtotal: computedSubtotal > 0 ? computedSubtotal : Math.max(0, Number(data.tongTien || 0) - Number(data.phiVanChuyen || 0)),
-        ship: data.phiVanChuyen || 0,
-        discount: data.tienGiam || 0,
-        total: data.tienSauGiamGia != null ? Number(data.tienSauGiamGia) : Number(data.tongTien || 0),
-      };
+      if (data) {
+        const lineItems = (data.chiTiet || []).map(c => ({
+          id: c.id,
+          name: c.tenSanPham,
+          brand: "",
+          size: c.tenKichCo,
+          qty: c.soLuong,
+          price: c.donGia,
+          thanhTien: c.thanhTien,
+          emoji: "👟"
+        }));
+        const computedSubtotal = lineItems.reduce(
+          (s, c) => s + Number(c.thanhTien ?? (Number(c.price || 0) * Number(c.qty || 0))),
+          0,
+        );
+        const statusMeta = normalizeOrderStatus(data.maTrangThai || data.trangThai);
+        order.value = {
+          dbId: data.id ?? null,
+          isOwner: loadedFromMyOrders,
+          customerId: data.idKhachHang ?? null,
+          statusCode: statusMeta.code,
+          statusLabel: statusMeta.label,
+          statusBadgeClass: statusMeta.badgeClass,
+          id: data.maHoaDon || data.id,
+          date: data.ngayTao || "—",
+          info: {
+            name: data.tenKhachHang || "—",
+            phone: data.soDienThoaiKhachHang || "—",
+            address: data.diaChiNhanHang || "—",
+            note: data.ghiChu || "",
+            pay: data.tenPhuongThucThanhToan || (data.idPhuongThucThanhToan === 4 ? "vnpay" : "cod"),
+          },
+          items: lineItems,
+          subtotal: computedSubtotal > 0 ? computedSubtotal : Math.max(0, Number(data.tongTien || 0) - Number(data.phiVanChuyen || 0)),
+          ship: data.phiVanChuyen || 0,
+          discount: data.tienGiam || 0,
+          total: data.tienSauGiamGia != null ? Number(data.tienSauGiamGia) : Number(data.tongTien || 0),
+        };
+        return;
+      }
     }
   } catch (err) {
     console.warn("Không tải được chi tiết đơn hàng:", err);
+  }
+
+  const local = getOrder(idOrCode);
+  if (local) {
+    const statusMeta = normalizeOrderStatus(local.status || "CHO_XAC_NHAN");
+    order.value = {
+      ...local,
+      dbId: /^\d+$/.test(String(local.id || "")) ? Number(local.id) : null,
+      statusCode: statusMeta.code,
+      statusLabel: statusMeta.label,
+      statusBadgeClass: statusMeta.badgeClass,
+    };
   }
 });
 </script>
@@ -81,8 +190,11 @@ onMounted(async () => {
               <h4 class="mb-1">Đơn hàng #{{ order.id }}</h4>
               <div class="text-muted-ps small">Thời gian đặt: {{ order.date }}</div>
             </div>
-            <span class="badge bg-success-subtle text-success fs-6 px-3 py-2 rounded-pill">
-              Chờ xác nhận
+            <span
+              class="badge fs-6 px-3 py-2 rounded-pill"
+              :class="order.statusBadgeClass || 'bg-secondary-subtle text-secondary'"
+            >
+              {{ order.statusLabel || "Chờ xác nhận" }}
             </span>
           </div>
 
@@ -125,8 +237,52 @@ onMounted(async () => {
             <span>{{ order.info?.phone }}</span>
           </div>
           <div class="mb-2">
-            <span class="text-muted-ps small d-block">Địa chỉ</span>
-            <span>{{ order.info?.address }}</span>
+            <div class="d-flex justify-content-between align-items-center mb-1">
+              <span class="text-muted-ps small d-block">Địa chỉ</span>
+              <button
+                v-if="canEditAddress && !editingAddress"
+                type="button"
+                class="btn btn-outline-primary btn-sm py-0 px-2"
+                style="font-size: 0.78rem;"
+                @click="startEditAddress"
+              >
+                <i class="bi bi-pencil-square me-1"></i>Sửa địa chỉ
+              </button>
+            </div>
+            <span v-if="!editingAddress">{{ order.info?.address }}</span>
+            <div v-else class="mt-1">
+              <textarea
+                v-model="addressDraft"
+                rows="2"
+                maxlength="500"
+                class="form-control form-control-sm"
+                :class="{ 'is-invalid': Boolean(addressError) }"
+                placeholder="Nhập địa chỉ nhận hàng mới"
+                @input="addressError = ''"
+              ></textarea>
+              <div v-if="addressError" class="invalid-feedback d-block">{{ addressError }}</div>
+              <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
+                <small class="text-muted" style="font-size: 0.75rem;">Phí vận chuyển và tổng tiền giữ nguyên.</small>
+                <div class="d-flex gap-2 flex-shrink-0">
+                  <button
+                    type="button"
+                    class="btn btn-outline-secondary btn-sm py-1 px-2"
+                    :disabled="addressSaving"
+                    @click="cancelEditAddress"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-primary btn-sm py-1 px-2"
+                    :disabled="addressSaving"
+                    @click="saveEditedAddress"
+                  >
+                    {{ addressSaving ? "Đang lưu..." : "Lưu địa chỉ" }}
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
           <div v-if="order.info?.note" class="mb-2">
             <span class="text-muted-ps small d-block">Ghi chú</span>

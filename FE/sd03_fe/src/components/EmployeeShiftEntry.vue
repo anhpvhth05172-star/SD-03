@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getDangMo, moCa } from '@/api/giaoCa'
+import CurrencyInput from '@/components/CurrencyInput.vue'
 import { formatDateTime, formatVnd } from '@/utils/format'
 import { laAdmin } from '@/utils/session'
 import { notifySuccess } from '@/utils/notify'
@@ -43,9 +44,21 @@ const batDauKetCa = async () => {
 }
 
 const xacNhanMoCa = async () => {
+  if (form.tienDauCa === '' || form.tienDauCa === null || form.tienDauCa === undefined) {
+    loi.value = 'Vui lòng nhập tiền đầu ca'
+    return
+  }
   const tien = Number(form.tienDauCa)
-  if (!Number.isFinite(tien) || tien < 0 || tien % 1000 !== 0) {
-    loi.value = 'Tiền đầu ca phải là số không âm và là bội số của 1.000đ'
+  if (!Number.isFinite(tien) || !Number.isInteger(tien)) {
+    loi.value = 'Tiền đầu ca phải là số nguyên hợp lệ'
+    return
+  }
+  if (tien < 0) {
+    loi.value = 'Tiền đầu ca không được âm'
+    return
+  }
+  if (tien > 1000000000) {
+    loi.value = 'Tiền đầu ca không được vượt quá 1.000.000.000đ'
     return
   }
 
@@ -103,11 +116,17 @@ watch(() => route.fullPath, taiCa)
         <h2>Mở ca bán hàng</h2>
         <p>Nhập số tiền kiểm đếm ban đầu trước khi bắt đầu ca.</p>
         <label for="shift-opening-cash">Tiền đầu ca</label>
-        <div class="shift-cash-input">
-          <input id="shift-opening-cash" v-model.number="form.tienDauCa" type="number" min="0" step="1000" required />
-          <span>₫</span>
-        </div>
-        <small v-if="Number.isFinite(Number(form.tienDauCa))">{{ formatVnd(form.tienDauCa) }}</small>
+        <CurrencyInput
+          v-model="form.tienDauCa"
+          input-id="shift-opening-cash"
+          :allow-zero="true"
+          :empty-value="''"
+          :reject-decimal="true"
+          align="left"
+          placeholder="Nhập tiền đầu ca..."
+          :has-error="Boolean(loi)"
+        />
+        <small v-if="form.tienDauCa !== '' && Number.isFinite(Number(form.tienDauCa))">{{ formatVnd(form.tienDauCa) }}</small>
         <label for="shift-opening-note">Ghi chú</label>
         <textarea id="shift-opening-note" v-model="form.ghiChu" maxlength="255" rows="2" placeholder="Không bắt buộc"></textarea>
         <div v-if="loi" class="shift-error">{{ loi }}</div>

@@ -8,9 +8,11 @@ import { formatNumber, formatVnd } from '@/utils/format'
 import { exportExcel } from '@/utils/export'
 import { checkImageMagicBytes } from '@/utils/imageCompressor'
 import http, { API_ORIGIN } from '@/api/http'
+import { getUser } from '@/utils/auth'
 
 const router = useRouter()
 const API_BASE = `${API_ORIGIN}/api/v1`
+const isAdmin = computed(() => String(getUser()?.vaiTro || '').trim().toUpperCase() === 'ADMIN')
 
 const apiFetch = async (url, options = {}) => {
   const parsed = new URL(url, window.location.origin)
@@ -369,6 +371,95 @@ const onSizeChange = (s) => {
   fetchProducts()
 }
 
+const isImportModalOpen = ref(false)
+const isImporting = ref(false)
+const isDownloadingTemplate = ref(false)
+const selectedImportFile = ref(null)
+const importResult = ref(null)
+const importFileInputRef = ref(null)
+
+const openImportModal = () => {
+  selectedImportFile.value = null
+  importResult.value = null
+  isImportModalOpen.value = true
+}
+
+const triggerImportFileSelect = () => importFileInputRef.value?.click()
+
+const handleImportFileSelect = (file) => {
+  if (!file) return
+  if (!/\.(xlsx|xls)$/i.test(file.name)) {
+    showToastNotice('Lỗi định dạng', 'Hệ thống chỉ chấp nhận định dạng Excel (.xlsx, .xls)', 'warning')
+    return
+  }
+  selectedImportFile.value = file
+  importResult.value = null
+}
+
+const onImportFileChange = (e) => {
+  handleImportFileSelect(e.target.files?.[0])
+}
+
+const downloadImportTemplate = async () => {
+  if (isDownloadingTemplate.value) return
+  isDownloadingTemplate.value = true
+  try {
+    const res = await http.get('/v1/san-pham/excel/template', { responseType: 'blob' })
+    const url = URL.createObjectURL(new Blob([res.data]))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'Mau_Import_San_Pham.xlsx'
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    showToastNotice('Thành công', 'Đã tải xuống file mẫu Mau_Import_San_Pham.xlsx!', 'success')
+  } catch (err) {
+    showToastNotice('Lỗi', err?.response?.data?.message || 'Không thể tải file mẫu', 'danger')
+  } finally {
+    isDownloadingTemplate.value = false
+  }
+}
+
+const submitImportExcel = async () => {
+  if (!selectedImportFile.value || isImporting.value) return
+  isImporting.value = true
+  importResult.value = null
+  try {
+    const fd = new FormData()
+    fd.append('file', selectedImportFile.value)
+    const res = await http.post('/v1/san-pham/excel/import', fd)
+    importResult.value = res.data
+    if (res.data?.soDongThanhCong > 0) {
+      fetchProducts()
+      showToastNotice('Hoàn tất', `Đã nhập thành công ${res.data.soDongThanhCong}/${res.data.tongSoDong} dòng!`, 'success')
+    } else {
+      showToastNotice('Cảnh báo', 'Không có dòng dữ liệu nào được nhập thành công', 'warning')
+    }
+  } catch (err) {
+    const msg = err?.response?.data?.message || err?.message || 'Sai cấu trúc tệp Excel'
+    showToastNotice('Import thất bại', msg, 'danger')
+  } finally {
+    isImporting.value = false
+  }
+}
+
+const deleteProductItem = async (item) => {
+  const ok = await notifyDeleteConfirm(
+    'Xác nhận xóa sản phẩm',
+    `Bạn có chắc chắn muốn xóa sản phẩm "${item.tenSanPham}" không?`
+  )
+  if (!ok) return
+  const res = await apiFetch(`${API_BASE}/san-pham/${item.id}`, { method: 'DELETE' })
+  if (res.ok) {
+    showToastNotice('Thành công', `Đã xóa sản phẩm "${item.tenSanPham}" thành công!`, 'success')
+    fetchProducts()
+  } else {
+    const errData = await res.json().catch(() => ({}))
+    showToastNotice('Không thể xóa', errData.message || 'Không thể xóa sản phẩm đã có lịch sử hóa đơn hoặc giao dịch bán hàng!', 'danger')
+  }
+}
+
 const formatPrice = (val) => {
   if (val === null || val === undefined || isNaN(val)) return '0 ₫'
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val)
@@ -699,7 +790,11 @@ onUnmounted(() => {
             </svg>
             {{ isExporting ? 'Đang xuất...' : 'Xuất Excel' }}
           </button>
-          <button class="btn btn-add-new" @click="navigateToAdd">
+          <button v-if="isAdmin" class="btn btn-export-excel" @click="openImportModal"
+            title="Nhập danh sách sản phẩm từ file Excel">
+            Nhập Excel
+          </button>
+          <button v-if="isAdmin" class="btn btn-add-new" @click="navigateToAdd">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
               <line x1="12" y1="5" x2="12" y2="19"></line>
               <line x1="5" y1="12" x2="19" y2="12"></line>
@@ -829,6 +924,12 @@ onUnmounted(() => {
                       <circle cx="12" cy="12" r="3"></circle>
                     </svg>
                   </button>
+                  <button v-if="isAdmin" class="act-btn del-btn" title="Xóa sản phẩm" @click="deleteProductItem(item)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="3 6 5 6 21 6"></polyline>
+                      <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
+                    </svg>
+                  </button>
                 </div>
               </td>
             </tr>
@@ -881,7 +982,8 @@ onUnmounted(() => {
 
       <div v-if="totalElements > 0" class="table-card-foot">
         <PaginationBar :page="currentPage" :total-pages="totalPages" :total-elements="totalElements"
-          :page-size="pageSize" :sizes="pageSizeOptions" :from="products.length ? currentPage * pageSize + 1 : 0"
+          :page-size="pageSize" :sizes="pageSizeOptions" :show-size-selector="false"
+          :from="products.length ? currentPage * pageSize + 1 : 0"
           :to="currentPage * pageSize + products.length" label="sản phẩm" @change="changePage"
           @size-change="onSizeChange" />
       </div>
@@ -1024,6 +1126,47 @@ onUnmounted(() => {
       </div>
     </transition>
 
+
+    <transition name="modal-fade">
+      <div v-if="isImportModalOpen" class="modal-overlay" @click.self="!isImporting && (isImportModalOpen = false)">
+        <div class="modal-dialog import-modal">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <h3 class="modal-title">Nhập sản phẩm từ File Excel</h3>
+            </div>
+            <button class="modal-close" :disabled="isImporting" @click="isImportModalOpen = false">×</button>
+          </div>
+          <div class="modal-body">
+            <div class="import-template-box">
+              <div>
+                <strong>Chưa có file đúng chuẩn?</strong>
+                <div class="import-sub">Tải file mẫu 14 cột rồi điền thông tin sản phẩm &amp; biến thể.</div>
+              </div>
+              <button type="button" class="btn btn-export-excel" :disabled="isDownloadingTemplate" @click="downloadImportTemplate">
+                {{ isDownloadingTemplate ? 'Đang tải...' : 'Tải file mẫu (.xlsx)' }}
+              </button>
+            </div>
+            <input ref="importFileInputRef" type="file" accept=".xlsx,.xls" style="display: none" @change="onImportFileChange" />
+            <div class="import-dropzone" @click="triggerImportFileSelect">
+              <span v-if="!selectedImportFile">Bấm để chọn tệp Excel (.xlsx / .xls)</span>
+              <span v-else><strong>{{ selectedImportFile.name }}</strong> ({{ (selectedImportFile.size / 1024).toFixed(1) }} KB)</span>
+            </div>
+            <div v-if="importResult" class="import-result-box" :class="{ 'has-errors': importResult.soDongThatBai > 0 }">
+              <div>Thành công: <strong>{{ importResult.soDongThanhCong }}</strong> / {{ importResult.tongSoDong }} dòng | Lỗi: <strong>{{ importResult.soDongThatBai }}</strong></div>
+              <ul v-if="importResult.danhSachLoi?.length" class="import-error-list">
+                <li v-for="(err, idx) in importResult.danhSachLoi" :key="idx">{{ err }}</li>
+              </ul>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary" :disabled="isImporting" @click="isImportModalOpen = false">Đóng</button>
+            <button class="btn btn-primary" :disabled="!selectedImportFile || isImporting" @click="submitImportExcel">
+              {{ isImporting ? 'Đang nhập...' : 'Bắt đầu nhập dữ liệu' }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </transition>
 
   </div>
 </template>

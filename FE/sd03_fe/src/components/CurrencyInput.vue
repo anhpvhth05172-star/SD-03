@@ -1,5 +1,13 @@
 <script setup>
-import { ref, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
+import {
+  MAX_MONEY,
+  isLiteralDecimalText,
+  sanitizeDecimalText,
+  parseCurrencyPaste,
+  formatCurrencyDisplay,
+  computeCursorPosFromDigits
+} from '@/utils/currencyInput'
 
 const props = defineProps({
   modelValue: {
@@ -16,7 +24,35 @@ const props = defineProps({
   },
   max: {
     type: Number,
-    default: 1000000000
+    default: MAX_MONEY
+  },
+  maxDigits: {
+    type: Number,
+    default: 12
+  },
+  clampOnInput: {
+    type: Boolean,
+    default: false
+  },
+  allowZero: {
+    type: Boolean,
+    default: true
+  },
+  emptyValue: {
+    type: [Number, String, Object],
+    default: ''
+  },
+  suffix: {
+    type: String,
+    default: '₫'
+  },
+  clearable: {
+    type: Boolean,
+    default: true
+  },
+  inputId: {
+    type: String,
+    default: ''
   },
   align: {
     type: String,
@@ -33,6 +69,10 @@ const props = defineProps({
   customClass: {
     type: String,
     default: ''
+  },
+  rejectDecimal: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -40,30 +80,49 @@ const emit = defineEmits(['update:modelValue', 'change', 'blur', 'focus'])
 
 const inputRef = ref(null)
 const isFocused = ref(false)
+const isDecimalMode = ref(props.rejectDecimal && isLiteralDecimalText(props.modelValue))
 let isComposing = false
 
-const formatNumberString = (val) => {
-  if (val === null || val === undefined || val === '') return ''
-  const num = typeof val === 'number' ? val : parseInt(String(val).replace(/[^\d]/g, ''), 10)
-  if (isNaN(num)) return ''
-  if (num === 0 && props.placeholder && props.placeholder !== '0') {
-    return ''
-  }
-  return new Intl.NumberFormat('vi-VN').format(num)
-}
+const formatVal = (val) =>
+  formatCurrencyDisplay(val, {
+    allowZero: props.allowZero,
+    rejectDecimal: props.rejectDecimal
+  })
 
-const displayValue = ref(formatNumberString(props.modelValue))
+const displayValue = ref(formatVal(props.modelValue))
+
+const wrapModifierClasses = computed(() => ({
+  'is-disabled': props.disabled,
+  'has-error': props.hasError,
+  'has-clear': props.clearable && !props.disabled && Boolean(displayValue.value),
+  'no-suffix': !props.suffix,
+  'wide-suffix': Boolean(props.suffix) && props.suffix.length > 1
+}))
 
 // Đồng bộ khi modelValue thay đổi từ bên ngoài (cha truyền vào)
 watch(
   () => props.modelValue,
   (newVal) => {
-    const currentNum = parseInt(String(displayValue.value).replace(/[^\d]/g, ''), 10) || 0
-    const newNum = parseInt(String(newVal).replace(/[^\d]/g, ''), 10) || 0
-    if (isFocused.value && currentNum === newNum) {
+    if (props.rejectDecimal && isLiteralDecimalText(newVal)) {
+      isDecimalMode.value = true
+      const rawDec = sanitizeDecimalText(newVal, props.maxDigits)
+      if (String(displayValue.value) === rawDec) {
+        return
+      }
+      displayValue.value = rawDec
+      if (inputRef.value && inputRef.value.value !== rawDec) {
+        inputRef.value.value = rawDec
+      }
       return
     }
-    const formatted = formatNumberString(newVal)
+    isDecimalMode.value = false
+    if (isFocused.value && displayValue.value === '' && newVal === props.emptyValue) {
+      return
+    }
+    const formatted = formatVal(newVal)
+    if (isFocused.value && displayValue.value === formatted) {
+      return
+    }
     displayValue.value = formatted
     if (inputRef.value && inputRef.value.value !== formatted) {
       inputRef.value.value = formatted
@@ -73,7 +132,6 @@ watch(
 
 const handleFocus = (e) => {
   isFocused.value = true
-  // Khi focus vào input, tự động chọn toàn bộ để người dùng có thể gõ đè số mới ngay nếu muốn
   if (inputRef.value && displayValue.value) {
     nextTick(() => {
       if (inputRef.value) {
@@ -84,51 +142,69 @@ const handleFocus = (e) => {
   emit('focus', e)
 }
 
-const updateValue = (rawInput, targetCursorDigits) => {
-  let digits = String(rawInput || '').replace(/[^\d]/g, '')
-
-  if (!digits) {
-    displayValue.value = ''
-    if (inputRef.value && inputRef.value.value !== '') {
-      inputRef.value.value = ''
+const syncDomValueAndCursor = (formatted, cursorPos) => {
+  if (inputRef.value && inputRef.value.value !== formatted) {
+    inputRef.value.value = formatted
+    if (typeof cursorPos === 'number') {
+      inputRef.value.setSelectionRange(cursorPos, cursorPos)
     }
-    emit('update:modelValue', '')
-    emit('change', '')
+  }
+}
+
+const emitEmpty = () => {
+  isDecimalMode.value = false
+  displayValue.value = ''
+  syncDomValueAndCursor('')
+  emit('update:modelValue', props.emptyValue)
+  emit('change', props.emptyValue)
+}
+
+const updateValue = (rawInput, targetCursorDigits) => {
+  if (isDecimalMode.value) {
+    const cleanDec = sanitizeDecimalText(rawInput, props.maxDigits)
+    if (!cleanDec) {
+      emitEmpty()
+      return
+    }
+    if (!cleanDec.includes('.')) {
+      isDecimalMode.value = false
+    } else {
+      displayValue.value = cleanDec
+      if (inputRef.value && inputRef.value.value !== cleanDec) {
+        const pos = Math.min(cleanDec.length, inputRef.value.selectionStart || cleanDec.length)
+        inputRef.value.value = cleanDec
+        inputRef.value.setSelectionRange(pos, pos)
+      }
+      emit('update:modelValue', cleanDec)
+      emit('change', cleanDec)
+      return
+    }
+  }
+
+  let digits = String(rawInput || '').replace(/[^\d]/g, '')
+  if (!digits) {
+    emitEmpty()
     return
   }
 
-  if (digits.length > 12) {
-    digits = digits.slice(0, 12)
+  if (digits.length > props.maxDigits) {
+    digits = digits.slice(0, props.maxDigits)
   }
 
   let num = parseInt(digits, 10)
   if (isNaN(num)) num = 0
 
-  if (props.max !== undefined && props.max !== null && num > props.max) {
+  if (props.clampOnInput && props.max !== undefined && props.max !== null && num > props.max) {
     num = props.max
   }
 
   const formatted = new Intl.NumberFormat('vi-VN').format(num)
   displayValue.value = formatted
 
-  // QUAN TRỌNG: Chỉ gán lại input value khi chuỗi formatted thực sự khác giá trị hiện tại trong DOM!
-  // Tuyệt đối không gán đè chuỗi giống nhau vì sẽ gây xung đột với Windows IME (Unikey/EVKey) làm lặp số!
+  // Chỉ gán lại DOM khi chuỗi thực sự thay đổi để tránh xung đột với bộ gõ tiếng Việt (IME)
   if (inputRef.value && inputRef.value.value !== formatted) {
-    inputRef.value.value = formatted
-
-    // Tính lại vị trí con trỏ theo số lượng chữ số thực tế trước con trỏ
-    let newCursorPos = formatted.length
-    let count = 0
-    for (let i = 0; i < formatted.length; i++) {
-      if (/\d/.test(formatted[i])) {
-        count++
-      }
-      if (count >= targetCursorDigits) {
-        newCursorPos = i + 1
-        break
-      }
-    }
-    inputRef.value.setSelectionRange(newCursorPos, newCursorPos)
+    const newCursorPos = computeCursorPosFromDigits(formatted, targetCursorDigits)
+    syncDomValueAndCursor(formatted, newCursorPos)
   }
 
   emit('update:modelValue', num)
@@ -136,13 +212,10 @@ const updateValue = (rawInput, targetCursorDigits) => {
 }
 
 const handleClear = () => {
-  displayValue.value = ''
+  emitEmpty()
   if (inputRef.value) {
-    inputRef.value.value = ''
     inputRef.value.focus()
   }
-  emit('update:modelValue', '')
-  emit('change', '')
 }
 
 const handleCompositionStart = () => {
@@ -154,23 +227,38 @@ const handleCompositionEnd = (e) => {
   handleInput(e)
 }
 
+const ALLOWED_CONTROL_KEYS = new Set([
+  'Tab',
+  'Enter',
+  'Escape',
+  'Backspace',
+  'Delete',
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'Home',
+  'End',
+  'Process',
+  'Unidentified',
+  'Dead'
+])
+
 const handleKeyDown = (e) => {
   const el = inputRef.value
   if (!el) return
 
-  // Cho phép phím điều khiển, phím tắt sao chép, điều hướng
-  if (e.ctrlKey || e.metaKey || ['Tab', 'Enter', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) {
+  if (e.ctrlKey || e.metaKey || e.altKey) {
     return
   }
 
   const start = el.selectionStart
   const end = el.selectionEnd
 
-  // Phím Backspace khi con trỏ đứng ngay sau dấu chấm (ví dụ "100.|000")
-  if (e.key === 'Backspace' && start === end && start > 0) {
+  // Phím Backspace khi con trỏ đứng ngay sau dấu chấm phân cách nghìn (ví dụ "100.|000")
+  if (!isDecimalMode.value && e.key === 'Backspace' && start === end && start > 0) {
     if (el.value[start - 1] === '.') {
       e.preventDefault()
-      // Xóa chữ số đứng trước dấu chấm
       const current = el.value
       const nextVal = current.slice(0, Math.max(0, start - 2)) + current.slice(start)
       const digitsBefore = nextVal.slice(0, Math.max(0, start - 2)).replace(/[^\d]/g, '').length
@@ -179,11 +267,10 @@ const handleKeyDown = (e) => {
     }
   }
 
-  // Phím Delete khi con trỏ đứng ngay trước dấu chấm (ví dụ "100|.000")
-  if (e.key === 'Delete' && start === end && start < el.value.length) {
+  // Phím Delete khi con trỏ đứng ngay trước dấu chấm phân cách nghìn (ví dụ "100|.000")
+  if (!isDecimalMode.value && e.key === 'Delete' && start === end && start < el.value.length) {
     if (el.value[start] === '.') {
       e.preventDefault()
-      // Xóa chữ số đứng sau dấu chấm
       const current = el.value
       const nextVal = current.slice(0, start) + current.slice(start + 2)
       const digitsBefore = nextVal.slice(0, start).replace(/[^\d]/g, '').length
@@ -192,8 +279,17 @@ const handleKeyDown = (e) => {
     }
   }
 
-  // Chặn nhập các ký tự không phải số (cho phép backspace, delete và các phím số)
-  if (e.key === '.' || e.key === ',') {
+  if (ALLOWED_CONTROL_KEYS.has(e.key)) {
+    return
+  }
+
+  if (e.key && e.key.length === 1) {
+    if (/^\d$/.test(e.key)) {
+      return
+    }
+    if ((e.key === '.' || e.key === ',') && props.rejectDecimal && !isDecimalMode.value) {
+      return
+    }
     e.preventDefault()
   }
 }
@@ -203,42 +299,100 @@ const handleInput = (e) => {
   const inputEl = e.target
   const rawInput = inputEl.value || ''
   const cursorPos = inputEl.selectionStart || 0
+  const inputType = e?.inputType || ''
+  const insertedData = typeof e?.data === 'string' ? e.data : ''
+
+  if (inputType === 'insertFromPaste') {
+    const parsed = parseCurrencyPaste(rawInput, {
+      maxDigits: props.maxDigits,
+      rejectDecimal: props.rejectDecimal
+    })
+    if (parsed.isDecimal) {
+      isDecimalMode.value = true
+      displayValue.value = parsed.value
+      syncDomValueAndCursor(parsed.value, parsed.value.length)
+      emit('update:modelValue', parsed.value)
+      emit('change', parsed.value)
+    } else {
+      isDecimalMode.value = false
+      const digits = parsed.value === '' ? '' : String(parsed.value)
+      updateValue(digits, digits.length)
+    }
+    return
+  }
+
+  if (props.rejectDecimal) {
+    if (isDecimalMode.value) {
+      if (!/[.,]/.test(rawInput)) {
+        isDecimalMode.value = false
+      }
+    } else if (inputType === 'insertText' && /[.,]/.test(insertedData)) {
+      isDecimalMode.value = true
+      const before = rawInput.slice(0, Math.max(0, cursorPos - insertedData.length)).replace(/[^\d]/g, '').slice(0, props.maxDigits)
+      const after = rawInput.slice(cursorPos).replace(/[^\d]/g, '').slice(0, 4)
+      const cleanDec = `${before}.${after}`
+      displayValue.value = cleanDec
+      syncDomValueAndCursor(cleanDec, before.length + 1)
+      emit('update:modelValue', cleanDec)
+      emit('change', cleanDec)
+      return
+    } else if (
+      !inputType &&
+      e?.type !== 'compositionend' &&
+      rawInput.length > String(displayValue.value).length &&
+      isLiteralDecimalText(rawInput)
+    ) {
+      isDecimalMode.value = true
+    }
+  } else {
+    isDecimalMode.value = false
+  }
+
   const digitsBeforeCursor = rawInput.slice(0, cursorPos).replace(/[^\d]/g, '').length
   updateValue(rawInput, digitsBeforeCursor)
 }
 
 const handleBlur = (e) => {
   isFocused.value = false
-  const raw = String(displayValue.value).replace(/[^\d]/g, '')
+  if (isDecimalMode.value) {
+    const rawDec = sanitizeDecimalText(displayValue.value, props.maxDigits)
+    const hasTrailingDotOnly = /^\d+\.$/.test(rawDec)
+    if (!hasTrailingDotOnly && rawDec !== '') {
+      displayValue.value = rawDec
+      syncDomValueAndCursor(rawDec)
+      emit('update:modelValue', rawDec)
+      emit('blur', e)
+      return
+    }
+    isDecimalMode.value = false
+  }
+
+  const raw = String(displayValue.value).replace(/[^\d]/g, '').slice(0, props.maxDigits)
   if (!raw) {
-    if (props.min > 0) {
-      displayValue.value = formatNumberString(props.min)
-      if (inputRef.value && inputRef.value.value !== displayValue.value) {
-        inputRef.value.value = displayValue.value
-      }
-      emit('update:modelValue', props.min)
+    if (props.emptyValue === 0 && props.allowZero) {
+      displayValue.value = '0'
+      syncDomValueAndCursor('0')
+      emit('update:modelValue', 0)
     } else {
       displayValue.value = ''
-      if (inputRef.value && inputRef.value.value !== '') {
-        inputRef.value.value = ''
-      }
-      emit('update:modelValue', '')
+      syncDomValueAndCursor('')
+      emit('update:modelValue', props.emptyValue)
     }
   } else {
     let num = parseInt(raw, 10)
-    if (isNaN(num)) num = props.min || 0
-    if (props.min !== undefined && props.min !== null && num < props.min) {
-      num = props.min
-    }
-    if (props.max !== undefined && props.max !== null && num > props.max) {
-      num = props.max
+    if (isNaN(num)) num = 0
+    if (props.clampOnInput) {
+      if (props.min !== undefined && props.min !== null && num < props.min) {
+        num = props.min
+      }
+      if (props.max !== undefined && props.max !== null && num > props.max) {
+        num = props.max
+      }
     }
 
-    const formatted = formatNumberString(num)
+    const formatted = formatVal(num)
     displayValue.value = formatted
-    if (inputRef.value && inputRef.value.value !== formatted) {
-      inputRef.value.value = formatted
-    }
+    syncDomValueAndCursor(formatted)
     emit('update:modelValue', num)
   }
   emit('blur', e)
@@ -246,16 +400,15 @@ const handleBlur = (e) => {
 </script>
 
 <template>
-  <div 
+  <div
     class="currency-input-wrap"
-    :class="[
-      customClass,
-      { 'is-disabled': disabled, 'has-error': hasError }
-    ]"
+    :class="[customClass, wrapModifierClasses]"
   >
-    <input 
+    <input
+      :id="inputId || undefined"
       ref="inputRef"
-      type="text" 
+      type="text"
+      inputmode="numeric"
       class="currency-input"
       :style="{ textAlign: align }"
       :value="displayValue"
@@ -270,17 +423,19 @@ const handleBlur = (e) => {
       @compositionend="handleCompositionEnd"
       @blur="handleBlur"
     />
-    <button 
-      v-if="!disabled && displayValue" 
-      type="button" 
-      class="btn-clear-currency" 
-      @click.stop="handleClear"
-      title="Xóa số tiền"
-      tabindex="-1"
-    >
-      ×
-    </button>
-    <span class="currency-suffix">₫</span>
+    <div v-if="(clearable && !disabled && displayValue) || suffix" class="currency-end-adornments">
+      <button
+        v-if="clearable && !disabled && displayValue"
+        type="button"
+        class="btn-clear-currency"
+        @click.stop="handleClear"
+        title="Xóa số tiền"
+        tabindex="-1"
+      >
+        ×
+      </button>
+      <span v-if="suffix" class="currency-suffix">{{ suffix }}</span>
+    </div>
   </div>
 </template>
 
@@ -294,7 +449,7 @@ const handleBlur = (e) => {
 
 .currency-input {
   width: 100%;
-  padding: 8px 52px 8px 12px;
+  padding: 8px 34px 8px 12px;
   font-size: 14px;
   border: 1.5px solid #cbd5e1;
   border-radius: 8px;
@@ -303,6 +458,26 @@ const handleBlur = (e) => {
   outline: none;
   transition: all 0.2s ease;
   font-family: inherit;
+}
+
+.currency-input-wrap.has-clear .currency-input {
+  padding-right: 54px;
+}
+
+.currency-input-wrap.wide-suffix .currency-input {
+  padding-right: 48px;
+}
+
+.currency-input-wrap.wide-suffix.has-clear .currency-input {
+  padding-right: 72px;
+}
+
+.currency-input-wrap.no-suffix .currency-input {
+  padding-right: 12px;
+}
+
+.currency-input-wrap.no-suffix.has-clear .currency-input {
+  padding-right: 34px;
 }
 
 .currency-input:hover:not(:disabled) {
@@ -330,9 +505,16 @@ const handleBlur = (e) => {
   border-color: #e2e8f0;
 }
 
-.currency-suffix {
+.currency-end-adornments {
   position: absolute;
-  right: 12px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.currency-suffix {
   font-size: 13px;
   font-weight: 600;
   color: #64748b;
@@ -341,8 +523,6 @@ const handleBlur = (e) => {
 }
 
 .btn-clear-currency {
-  position: absolute;
-  right: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -356,6 +536,7 @@ const handleBlur = (e) => {
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
+  pointer-events: auto;
   transition: all 0.15s ease;
 }
 

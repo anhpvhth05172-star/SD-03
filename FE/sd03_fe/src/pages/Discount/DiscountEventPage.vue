@@ -321,13 +321,13 @@ onMounted(() => getData(0));
           <thead>
             <tr>
               <th>STT</th>
-              <th>Mã ĐGG</th>
-              <th>Tên ĐGG</th>
-              <th>Giá trị giảm</th>
+              <th>Mã đợt</th>
+              <th>Tên đợt giảm giá</th>
+              <th>Phần trăm giảm</th>
               <th>Ngày bắt đầu</th>
               <th>Ngày kết thúc</th>
               <th>Trạng thái</th>
-              <th>Hành động</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -398,7 +398,7 @@ onMounted(() => getData(0));
         </table>
       </div>
 
-      <div v-if="totalPages > 1" class="table-card-foot">
+      <div v-if="totalElements > 0" class="table-card-foot">
         <PaginationBar
           :page="page"
           :total-pages="totalPages"

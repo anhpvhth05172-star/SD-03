@@ -43,6 +43,7 @@ public class AuthService {
     private final long thoiGianPhienGhiNhoMs;
 
     private static final String PREFIX_REFRESH_GHI_NHO = "r_";
+    private static final String PREFIX_SHA256_BCRYPT = "$s256$";
     private static final String KHOA_OTP_KHACH = "KH:";
 
     public AuthService(
@@ -86,7 +87,7 @@ public class AuthService {
         if (email.length() > 150) {
             throw new IllegalArgumentException("Email không được vượt quá 150 ký tự");
         }
-        if (!email.matches(EMAIL_REGEX)) {
+        if (!isValidEmail(email)) {
             throw new IllegalArgumentException("Email không hợp lệ");
         }
         if (isBlank(req.getSoDienThoai())) {
@@ -127,7 +128,7 @@ public class AuthService {
         khachHang.setTenKhachHang(tenTaiKhoan);
         khachHang.setEmail(email);
         khachHang.setSoDienThoai(soDienThoai);
-        khachHang.setMatKhau(passwordEncoder.encode(req.getMatKhau()));
+        khachHang.setMatKhau(maHoaMatKhau(req.getMatKhau()));
         khachHang.setTrangThai(true);
         khachHang.setVaiTro("USER");
         khachHang.setNguoiTao("he-thong");
@@ -246,6 +247,9 @@ public class AuthService {
         if (isBlank(daLuu)) {
             return false;
         }
+        if (daLuu.startsWith(PREFIX_SHA256_BCRYPT)) {
+            return passwordEncoder.matches(sha256(nhapVao), daLuu.substring(PREFIX_SHA256_BCRYPT.length()));
+        }
         if (daLuu.startsWith("$2a$") || daLuu.startsWith("$2b$") || daLuu.startsWith("$2y$")) {
             if (nhapVao.getBytes(StandardCharsets.UTF_8).length > 72) {
                 return false;
@@ -325,7 +329,7 @@ public class AuthService {
         if (nhanVien.getVaiTro() != null && "ADMIN".equalsIgnoreCase(nhanVien.getVaiTro().getMaVaiTro())) {
             throw new IllegalArgumentException("Không được đổi mật khẩu tài khoản quản trị");
         }
-        nhanVien.setMatKhau(passwordEncoder.encode(matKhauMoi));
+        nhanVien.setMatKhau(maHoaMatKhau(matKhauMoi));
         nhanVienRepository.save(nhanVien);
     }
 
@@ -338,7 +342,7 @@ public class AuthService {
         KhachHang khachHang = khachHangRepository
             .findById(id)
             .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy khách hàng"));
-        khachHang.setMatKhau(passwordEncoder.encode(matKhauMoi));
+        khachHang.setMatKhau(maHoaMatKhau(matKhauMoi));
         khachHangRepository.save(khachHang);
     }
 
@@ -377,7 +381,7 @@ public class AuthService {
         hopLeMatKhauMoi(matKhauMoi, xacNhan);
         quenMatKhauOtpService.xacNhan(email, maOtp);
         NhanVien nhanVien = timNhanVienTheoEmail(email);
-        nhanVien.setMatKhau(passwordEncoder.encode(matKhauMoi));
+        nhanVien.setMatKhau(maHoaMatKhau(matKhauMoi));
         nhanVienRepository.save(nhanVien);
     }
 
@@ -418,7 +422,7 @@ public class AuthService {
         }
         KhachHang khachHang = timKhachHangTheoEmail(diaChi);
         quenMatKhauOtpService.xacNhan(KHOA_OTP_KHACH + diaChi, maOtp);
-        khachHang.setMatKhau(passwordEncoder.encode(matKhauMoi));
+        khachHang.setMatKhau(maHoaMatKhau(matKhauMoi));
         khachHangRepository.save(khachHang);
     }
 
@@ -487,6 +491,25 @@ public class AuthService {
             ma = String.format("KH%06d", ++next);
         }
         return ma;
+    }
+
+    private static boolean isValidEmail(String email) {
+        if (email == null || !email.matches(EMAIL_REGEX)) {
+            return false;
+        }
+        int at = email.indexOf('@');
+        if (at <= 0) {
+            return false;
+        }
+        String local = email.substring(0, at);
+        return !local.startsWith(".") && !local.endsWith(".") && !local.contains("..");
+    }
+
+    private String maHoaMatKhau(String rawPassword) {
+        if (rawPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
+            return PREFIX_SHA256_BCRYPT + passwordEncoder.encode(sha256(rawPassword));
+        }
+        return passwordEncoder.encode(rawPassword);
     }
 
     private static boolean isBlank(String s) {

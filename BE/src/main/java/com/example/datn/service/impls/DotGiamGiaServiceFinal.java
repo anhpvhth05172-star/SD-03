@@ -148,8 +148,8 @@ public class DotGiamGiaServiceFinal {
         String ten = chuanHoaKhoangTrang(r.getTenDotGiamGia());
         if (ten.isEmpty())
             throw bad("Vui lòng nhập tên đợt");
-        if (ten.length() < 2 || ten.length() > 200)
-            throw bad("Tên đợt phải từ 2 đến 200 ký tự");
+        if (ten.length() < 1 || ten.length() > 200)
+            throw bad("Tên đợt phải từ 1 đến 200 ký tự");
         if (r.getMoTa() != null && r.getMoTa().length() > 500)
             throw bad("Mô tả tối đa 500 ký tự");
 
@@ -162,6 +162,8 @@ public class DotGiamGiaServiceFinal {
                 || r.getPhanTramGiam().compareTo(BigDecimal.ONE) < 0
                 || r.getPhanTramGiam().compareTo(BigDecimal.valueOf(100)) > 0)
             throw bad("Phần trăm giảm phải từ 1 đến 100");
+        if (r.getPhanTramGiam().stripTrailingZeros().scale() > 0)
+            throw bad("Phần trăm giảm phải là số nguyên hợp lệ");
 
         if (r.getNgayBatDau() == null || r.getNgayKetThuc() == null)
             throw bad("Vui lòng chọn ngày bắt đầu và ngày kết thúc");

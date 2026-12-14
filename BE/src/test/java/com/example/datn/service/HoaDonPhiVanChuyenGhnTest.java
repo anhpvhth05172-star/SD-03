@@ -285,17 +285,30 @@ class HoaDonPhiVanChuyenGhnTest {
     }
 
     @Test
-    void updateOnline_TinhLaiPhiVaLuuMaDiaChi() {
+    void updateOnline_SuaDiaChiGiuNguyenPhiVaMaDiaChiCu() {
         when(sanPhamChiTietRepository.findById(SPCT_ID)).thenReturn(Optional.of(spct()));
-        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hoaDon("CHO_XAC_NHAN")));
-        when(ghnService.tinhPhi(any(ShippingFeeRequest.class))).thenReturn(25000);
+        when(hoaDonRepository.save(any(HoaDon.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(chiTietHoaDonRepository.findByHoaDonId(HD_ID)).thenReturn(List.of());
+        HoaDon hd = hoaDon("CHO_XAC_NHAN");
+        hd.setLoaiDon("ONLINE");
+        hd.setTenKhachHang("Nguyen Van A");
+        hd.setSoDienThoaiKhachHang("0912345678");
+        hd.setDiaChiNhanHang("12 Le Loi, Phuong Ben Nghe, Quan 1, TP Ho Chi Minh");
+        hd.setPhiVanChuyen(new BigDecimal("50000"));
+        hd.setToProvinceId(202);
+        hd.setToDistrictId(1442);
+        hd.setToWardCode("20107");
+        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hd));
+
         HoaDonRequest req = yeuCau("Online");
         req.setMaHoaDon("HD001");
+        req.setDiaChiNhanHang("99 Nguyen Hue, Phuong Ben Nghe, Quan 1, TP Ho Chi Minh");
 
         HoaDonDTO dto = service.update(HD_ID, req);
 
-        verify(ghnService).tinhPhi(any(ShippingFeeRequest.class));
-        assertThat(dto.getPhiVanChuyen()).isEqualByComparingTo("25000");
+        verifyNoInteractions(ghnService);
+        assertThat(dto.getDiaChiNhanHang()).isEqualTo("99 Nguyen Hue, Phuong Ben Nghe, Quan 1, TP Ho Chi Minh");
+        assertThat(dto.getPhiVanChuyen()).isEqualByComparingTo("50000");
         assertThat(dto.getToDistrictId()).isEqualTo(1442);
         assertThat(dto.getToWardCode()).isEqualTo("20107");
         assertThat(dto.getToProvinceId()).isEqualTo(202);

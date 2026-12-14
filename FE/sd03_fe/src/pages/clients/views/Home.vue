@@ -196,7 +196,7 @@ onUnmounted(() => {
           <h3 class="fw-black text-dark mb-0 mt-1">Gợi ý sản phẩm bán chạy nhất</h3>
         </div>
         <RouterLink to="/goi-y" class="text-danger fw-semibold small text-decoration-none">
-          Xem tất cả gợi ý <i class="bi bi-arrow-right"></i>
+          Làm quiz gợi ý giày <i class="bi bi-arrow-right"></i>
         </RouterLink>
       </div>
 

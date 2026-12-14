@@ -41,6 +41,9 @@ public class CauHinhPhiShipService {
         if (threshold == null || threshold.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Mốc miễn phí vận chuyển phải lớn hơn hoặc bằng 0");
         }
+        if (threshold.stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException("Mốc miễn phí vận chuyển phải là số nguyên hợp lệ");
+        }
         if (threshold.compareTo(MAX_FREESHIP_THRESHOLD) > 0) {
             throw new IllegalArgumentException("Mốc miễn phí vận chuyển không được vượt quá 1.000.000.000 ₫");
         }

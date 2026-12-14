@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { changeCustomerPassword } from '@/api/customer'
 import { changeEmployeePassword } from '@/api/employee'
 import { kiemTra, matKhauHopLe } from '@/utils/validate'
@@ -14,6 +14,8 @@ const emit = defineEmits(['close', 'success'])
 
 const matKhauMoi = ref('')
 const xacNhan = ref('')
+const hienMatKhauMoi = ref(false)
+const hienXacNhan = ref(false)
 const errorMsg = ref('')
 const saving = ref(false)
 
@@ -21,6 +23,13 @@ const dong = () => {
   if (saving.value) return
   emit('close')
 }
+
+const onKeyDown = (e) => {
+  if (e.key === 'Escape') dong()
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeyDown))
 
 const luu = async () => {
   const loi = kiemTra([
@@ -62,23 +71,43 @@ const luu = async () => {
       <p v-if="tenTaiKhoan" class="doi-mk-sub">Tài khoản: <b>{{ tenTaiKhoan }}</b></p>
       <form @submit.prevent="luu">
         <label class="doi-mk-label">Mật khẩu mới</label>
-        <input
-          v-model="matKhauMoi"
-          type="password"
-          class="doi-mk-input"
-          placeholder="Tối thiểu 6 ký tự"
-          autocomplete="new-password"
-          :disabled="saving"
-        />
+        <div class="doi-mk-input-wrap">
+          <input
+            v-model="matKhauMoi"
+            :type="hienMatKhauMoi ? 'text' : 'password'"
+            class="doi-mk-input"
+            placeholder="Tối thiểu 6 ký tự"
+            autocomplete="new-password"
+            :disabled="saving"
+          />
+          <button
+            type="button"
+            class="password-toggle"
+            :aria-label="hienMatKhauMoi ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'"
+            @click="hienMatKhauMoi = !hienMatKhauMoi"
+          >
+            <i :class="hienMatKhauMoi ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+          </button>
+        </div>
         <label class="doi-mk-label">Xác nhận mật khẩu mới</label>
-        <input
-          v-model="xacNhan"
-          type="password"
-          class="doi-mk-input"
-          placeholder="Nhập lại mật khẩu mới"
-          autocomplete="new-password"
-          :disabled="saving"
-        />
+        <div class="doi-mk-input-wrap">
+          <input
+            v-model="xacNhan"
+            :type="hienXacNhan ? 'text' : 'password'"
+            class="doi-mk-input"
+            placeholder="Nhập lại mật khẩu mới"
+            autocomplete="new-password"
+            :disabled="saving"
+          />
+          <button
+            type="button"
+            class="password-toggle"
+            :aria-label="hienXacNhan ? 'Ẩn xác nhận mật khẩu' : 'Hiện xác nhận mật khẩu'"
+            @click="hienXacNhan = !hienXacNhan"
+          >
+            <i :class="hienXacNhan ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+          </button>
+        </div>
         <p v-if="errorMsg" class="doi-mk-error"><i class="bi bi-exclamation-circle"></i> {{ errorMsg }}</p>
         <div class="doi-mk-actions">
           <button type="button" class="doi-mk-btn cancel" :disabled="saving" @click="dong">Hủy</button>
@@ -99,7 +128,7 @@ const luu = async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 1000;
+  z-index: 1200;
 }
 .doi-mk-card {
   width: 400px;
@@ -140,6 +169,10 @@ const luu = async () => {
   color: #334155;
   margin: 10px 0 4px;
 }
+.doi-mk-input-wrap {
+  position: relative;
+}
+
 .doi-mk-input {
   width: 100%;
   padding: 9px 12px;
@@ -147,6 +180,30 @@ const luu = async () => {
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
+}
+
+.doi-mk-input-wrap .doi-mk-input {
+  padding-right: 38px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.password-toggle:hover {
+  color: #0f172a;
 }
 .doi-mk-input:focus {
   outline: 2px solid #2563eb;

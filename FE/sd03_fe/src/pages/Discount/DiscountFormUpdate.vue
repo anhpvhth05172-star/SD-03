@@ -12,6 +12,7 @@ import axios from "axios";
 import Swal from "sweetalert2";
 import { useRouter, useRoute } from "vue-router";
 import SearchableSelect from "@/components/SearchableSelect.vue";
+import CurrencyInput from "@/components/CurrencyInput.vue";
 
 const router = useRouter();
 const route = useRoute();
@@ -74,22 +75,10 @@ const submitted = ref(false);
 const touched = reactive({});
 const touch = (key) => (touched[key] = true);
 
-/* ---------------- Định dạng tiền: 100.000 ---------------- */
-const fmtMoney = (v) =>
-  v === null || v === undefined || v === ""
-    ? ""
-    : Number(v).toLocaleString("vi-VN");
-
-const onMoneyInput = (key, e) => {
-  const digits = e.target.value.replace(/\D/g, "");
-  form[key] = digits ? Number(digits) : null;
-  const formatted = fmtMoney(form[key]);
-  if (e.target.value !== formatted) {
-    e.target.value = formatted;
-  }
-  touch(key);
-  // Sửa đơn hàng tối thiểu -> kiểm tra lại giá trị giảm nếu đã nhập
-  if (key === "minOrder" && form.discountValue !== null) {
+/* ---------------- Handlers tiền tệ ---------------- */
+const onMinOrderUpdate = () => {
+  touch("minOrder");
+  if (form.discountValue !== null) {
     touch("discountValue");
   }
 };
@@ -103,33 +92,82 @@ const errors = computed(() => {
   const e = {};
   const ten = (form.name || "").trim().replace(/\s+/g, " ");
   if (!ten) e.name = "Vui lòng nhập tên phiếu giảm giá.";
-  else if (ten.length < 2 || ten.length > 200)
-    e.name = "Tên phiếu phải từ 2 đến 200 ký tự.";
+  else if (ten.length < 1 || ten.length > 200)
+    e.name = "Tên phiếu tối đa 200 ký tự.";
 
-  if (!form.quantity || !Number.isInteger(Number(form.quantity)) || Number(form.quantity) < 1)
+  if (
+    form.quantity === null ||
+    form.quantity === "" ||
+    !Number.isInteger(Number(form.quantity)) ||
+    Number(form.quantity) < 1
+  )
     e.quantity = "Số lượng phải là số nguyên lớn hơn hoặc bằng 1.";
-  else if (form.quantity < form.usedCount)
+  else if (Number(form.quantity) < form.usedCount)
     e.quantity = `Số lượng không được nhỏ hơn số đã sử dụng (${form.usedCount}).`;
+  else if (Number(form.quantity) > 100000)
+    e.quantity = "Số lượng không được vượt quá 100000.";
 
-  if (!form.limitPerUser || form.limitPerUser < 1)
-    e.limitPerUser = "Giới hạn mỗi tài khoản phải lớn hơn hoặc bằng 1.";
+  if (!form.limitPerUser || form.limitPerUser < 1 || form.limitPerUser > 1000)
+    e.limitPerUser = "Giới hạn mỗi tài khoản phải từ 1 đến 1000.";
+  else if (!Number.isInteger(Number(form.limitPerUser)))
+    e.limitPerUser = "Giới hạn mỗi tài khoản phải là số nguyên.";
+  else if (form.quantity && Number(form.limitPerUser) > Number(form.quantity))
+    e.limitPerUser = `Giới hạn mỗi tài khoản không được vượt quá số lượng (${form.quantity}).`;
 
-  if (form.minOrder === null || form.minOrder < 0)
+  const minOrdRaw = form.minOrder;
+  const minOrdNum = minOrdRaw === "-" ? NaN : Number(minOrdRaw);
+  if (minOrdRaw === null || minOrdRaw === "") {
     e.minOrder = "Vui lòng nhập đơn hàng tối thiểu.";
+  } else if (!Number.isFinite(minOrdNum) || !Number.isInteger(minOrdNum)) {
+    e.minOrder = "Hóa đơn tối thiểu phải là số nguyên hợp lệ.";
+  } else if (minOrdNum < 0) {
+    e.minOrder = "Hóa đơn tối thiểu không được âm.";
+  } else if (minOrdNum > 1000000000) {
+    e.minOrder = "Hóa đơn tối thiểu không được vượt quá 1.000.000.000đ.";
+  }
 
   if (isPercent.value) {
     if (
-      !form.discountValue ||
-      form.discountValue < 1 ||
-      form.discountValue > 100
-    )
-      e.discountValue = "Mức giảm (%) phải nằm trong khoảng từ 1% đến 100%.";
-    if (form.maxDiscount !== null && form.maxDiscount !== "" && Number(form.maxDiscount) <= 0)
-      e.maxDiscount = "Mức giảm tối đa phải lớn hơn 0.";
-  } else if (!form.discountValue || form.discountValue < 1000) {
-    e.discountValue = "Số tiền giảm tối thiểu phải từ 1.000đ trở lên.";
-  } else if (form.minOrder !== null && form.minOrder > 0 && form.discountValue > form.minOrder) {
-    e.discountValue = "Số tiền giảm không được lớn hơn đơn hàng tối thiểu.";
+      form.discountValue === null ||
+      form.discountValue === "" ||
+      !Number.isInteger(Number(form.discountValue)) ||
+      Number(form.discountValue) < 1 ||
+      Number(form.discountValue) > 100
+    ) {
+      e.discountValue =
+        !form.discountValue || Number(form.discountValue) < 1 || Number(form.discountValue) > 100
+          ? "Mức giảm (%) phải nằm trong khoảng từ 1% đến 100%."
+          : "Mức giảm (%) phải là số nguyên hợp lệ từ 1% đến 100%.";
+    }
+    const maxDiscRaw = form.maxDiscount;
+    if (maxDiscRaw !== null && maxDiscRaw !== "") {
+      const maxDiscNum = maxDiscRaw === "-" ? NaN : Number(maxDiscRaw);
+      if (!Number.isFinite(maxDiscNum) || !Number.isInteger(maxDiscNum)) {
+        e.maxDiscount = "Mức giảm tối đa phải là số nguyên hợp lệ.";
+      } else if (maxDiscNum < 0) {
+        e.maxDiscount = "Mức giảm tối đa không được âm.";
+      } else if (maxDiscNum === 0) {
+        e.maxDiscount = "Mức giảm tối đa phải lớn hơn 0.";
+      } else if (maxDiscNum > 1000000000) {
+        e.maxDiscount = "Mức giảm tối đa không được vượt quá 1.000.000.000đ.";
+      }
+    }
+  } else {
+    const discRaw = form.discountValue;
+    const discNum = Number(discRaw);
+    if (discRaw === null || discRaw === "") {
+      e.discountValue = "Vui lòng nhập số tiền giảm.";
+    } else if (!Number.isFinite(discNum) || !Number.isInteger(discNum)) {
+      e.discountValue = "Số tiền giảm phải là số nguyên hợp lệ.";
+    } else if (discNum < 0) {
+      e.discountValue = "Số tiền giảm không được âm.";
+    } else if (discNum < 1000) {
+      e.discountValue = "Số tiền giảm tối thiểu phải từ 1.000đ trở lên.";
+    } else if (discNum > 1000000000) {
+      e.discountValue = "Số tiền giảm không được vượt quá 1.000.000.000đ.";
+    } else if (Number.isFinite(minOrdNum) && minOrdNum > 0 && discNum > minOrdNum) {
+      e.discountValue = "Số tiền giảm không được lớn hơn đơn hàng tối thiểu.";
+    }
   }
 
   if (!form.startDate) {
@@ -143,10 +181,10 @@ const errors = computed(() => {
 
   if (!form.endDate) {
     e.endDate = "Vui lòng chọn ngày kết thúc.";
-  } else if (form.endDate !== original.endDate && form.endDate < nowStr.value) {
-    e.endDate = "Ngày kết thúc không được ở quá khứ.";
   } else if (form.startDate && form.endDate <= form.startDate) {
     e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
+  } else if (form.endDate !== original.endDate && form.endDate < nowStr.value) {
+    e.endDate = "Ngày kết thúc không được ở quá khứ.";
   }
 
   if (isPrivate.value && form.customerIds.length === 0)
@@ -333,6 +371,11 @@ const submit = async () => {
   try {
     // ⚠️ Đổi endpoint/method (PUT hoặc POST) cho khớp backend
     await axios.put(baseAPI + "admin/phieu-giam-gia/update/" + id, data);
+    try {
+      localStorage.removeItem("voucher_initial_list_cache");
+    } catch {
+      // ignore storage failure
+    }
     await Swal.fire({
       icon: "success",
       title: "Cập nhật phiếu giảm giá thành công",
@@ -507,12 +550,15 @@ const submit = async () => {
           <!-- Đơn hàng tối thiểu -->
           <div class="field">
             <label>Đơn hàng tối thiểu <b class="req">*</b></label>
-            <input
-              :value="fmtMoney(form.minOrder)"
-              type="text"
-              inputmode="numeric"
-              :class="{ invalid: err('minOrder') }"
-              @input="onMoneyInput('minOrder', $event)"
+            <CurrencyInput
+              v-model="form.minOrder"
+              :empty-value="null"
+              :allow-zero="true"
+              :reject-decimal="true"
+              align="left"
+              placeholder="0"
+              :has-error="Boolean(err('minOrder'))"
+              @update:modelValue="onMinOrderUpdate"
               @blur="touch('minOrder')"
             />
             <p v-if="err('minOrder')" class="err">
@@ -523,9 +569,8 @@ const submit = async () => {
           <!-- Giá trị giảm -->
           <div class="field">
             <label>Giá trị giảm <b class="req">*</b></label>
-            <div class="affix" :class="{ invalid: err('discountValue') }">
+            <div v-if="isPercent" class="affix" :class="{ invalid: err('discountValue') }">
               <input
-                v-if="isPercent"
                 v-model.number="form.discountValue"
                 type="number"
                 min="1"
@@ -533,16 +578,20 @@ const submit = async () => {
                 @input="touch('discountValue')"
                 @blur="touch('discountValue')"
               />
-              <input
-                v-else
-                :value="fmtMoney(form.discountValue)"
-                type="text"
-                inputmode="numeric"
-                @input="onMoneyInput('discountValue', $event)"
-                @blur="touch('discountValue')"
-              />
-              <span class="affix-text">{{ isPercent ? "%" : "₫" }}</span>
+              <span class="affix-text">%</span>
             </div>
+            <CurrencyInput
+              v-else
+              v-model="form.discountValue"
+              :empty-value="null"
+              :allow-zero="true"
+              :reject-decimal="true"
+              align="left"
+              placeholder="Nhập số tiền giảm..."
+              :has-error="Boolean(err('discountValue'))"
+              @update:modelValue="touch('discountValue')"
+              @blur="touch('discountValue')"
+            />
             <p v-if="err('discountValue')" class="err">
               <i class="err-ico">!</i>{{ errors.discountValue }}
             </p>
@@ -551,13 +600,20 @@ const submit = async () => {
           <!-- Giảm tối đa (chỉ khi giảm theo %) -->
           <div v-if="isPercent" class="field">
             <label>Giảm tối đa (VNĐ)</label>
-            <input
-              :value="fmtMoney(form.maxDiscount)"
-              type="text"
-              inputmode="numeric"
+            <CurrencyInput
+              v-model="form.maxDiscount"
+              :empty-value="null"
+              :allow-zero="true"
+              :reject-decimal="true"
+              align="left"
               placeholder="Để trống nếu không giới hạn"
-              @input="onMoneyInput('maxDiscount', $event)"
+              :has-error="Boolean(err('maxDiscount'))"
+              @update:modelValue="touch('maxDiscount')"
+              @blur="touch('maxDiscount')"
             />
+            <p v-if="err('maxDiscount')" class="err">
+              <i class="err-ico">!</i>{{ errors.maxDiscount }}
+            </p>
           </div>
 
           <!-- Ngày bắt đầu -->

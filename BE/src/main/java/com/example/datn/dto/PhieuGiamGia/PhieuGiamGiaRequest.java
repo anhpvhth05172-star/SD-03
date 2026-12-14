@@ -19,6 +19,7 @@ public class PhieuGiamGiaRequest {
     private LocalDateTime ngayBatDau;
     private LocalDateTime ngayKetThuc;
     private Integer soLuong;
+    private Integer gioiHanMoiTaiKhoan;
     private Boolean trangThai;
     private String phamVi;               // CONG_KHAI | CA_NHAN
     private List<Long> danhSachKhachHangId;

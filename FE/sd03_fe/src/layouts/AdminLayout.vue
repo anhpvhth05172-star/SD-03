@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import AppSidebar from '../components/AppSidebar.vue'
 import AppHeader from '../components/AppHeader.vue'
@@ -7,15 +7,20 @@ import EmployeeShiftEntry from '../components/EmployeeShiftEntry.vue'
 
 const route = useRoute()
 const pageTitle = computed(() => route.meta.title || '')
+const sidebarCollapsed = ref(false)
 </script>
 
 <template>
   <div class="admin-layout">
     <div class="shell">
-      <AppSidebar />
+      <AppSidebar :collapsed="sidebarCollapsed" />
 
       <div class="main-area">
-        <AppHeader :title="pageTitle" />
+        <AppHeader
+          :title="pageTitle"
+          :sidebar-collapsed="sidebarCollapsed"
+          @toggle-sidebar="sidebarCollapsed = !sidebarCollapsed"
+        />
         <EmployeeShiftEntry />
 
         <div class="page-body">

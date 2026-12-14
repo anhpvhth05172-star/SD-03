@@ -59,7 +59,10 @@ onMounted(() => {
 onUnmounted(() => clearInterval(nowTimer));
 
 /* ---------------- Giá ---------------- */
-const validPercent = computed(() => form.percent >= 1 && form.percent <= 100);
+const validPercent = computed(() => {
+  const n = Number(form.percent);
+  return form.percent !== '' && form.percent !== null && Number.isInteger(n) && n >= 1 && n <= 100;
+});
 
 // Mức giảm thực tế = max(% đợt mới, % đợt khác đang áp dụng cho biến thể)
 const effectivePercent = (v) =>
@@ -122,13 +125,15 @@ const errors = computed(() => {
 
   const tenDot = (form.name || "").trim().replace(/\s+/g, " ");
   if (!tenDot) e.name = "Vui lòng nhập tên đợt giảm giá.";
-  else if (tenDot.length < 2 || tenDot.length > 200)
-    e.name = "Tên đợt phải từ 2 đến 200 ký tự.";
+  else if (tenDot.length < 1 || tenDot.length > 200)
+    e.name = "Tên đợt phải từ 1 đến 200 ký tự.";
 
   if (form.percent === null || form.percent === "")
     e.percent = "Vui lòng nhập mức giảm (%).";
-  else if (!validPercent.value)
+  else if (Number(form.percent) < 1 || Number(form.percent) > 100)
     e.percent = "Mức giảm (%) phải nằm trong khoảng từ 1% đến 100%.";
+  else if (!validPercent.value)
+    e.percent = "Phần trăm giảm phải là số nguyên hợp lệ.";
 
   // Ngày bắt đầu
   if (!form.startDate) e.startDate = "Vui lòng chọn ngày bắt đầu.";
@@ -137,10 +142,10 @@ const errors = computed(() => {
 
   // Ngày kết thúc
   if (!form.endDate) e.endDate = "Vui lòng chọn ngày kết thúc.";
-  else if (form.endDate < nowStr.value)
-    e.endDate = "Ngày kết thúc không được ở trong quá khứ.";
   else if (form.startDate && form.endDate <= form.startDate)
     e.endDate = "Ngày kết thúc phải sau ngày bắt đầu.";
+  else if (form.endDate < nowStr.value)
+    e.endDate = "Ngày kết thúc không được ở trong quá khứ.";
 
   if (selectedProductIds.value.length === 0)
     e.productIds = "Vui lòng chọn ít nhất 1 sản phẩm.";

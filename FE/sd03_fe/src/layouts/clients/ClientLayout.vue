@@ -135,6 +135,15 @@ const handleLogout = () => {
             </li>
             <li class="nav-item">
               <RouterLink
+                to="/goi-y"
+                class="client-nav-link"
+                :class="{ active: route.path.startsWith('/goi-y') }"
+              >
+                <i class="bi me-1 text-danger"></i>GỢI Ý
+              </RouterLink>
+            </li>
+            <li class="nav-item">
+              <RouterLink
                 to="/tra-cuu"
                 class="client-nav-link"
                 :class="{
@@ -419,6 +428,11 @@ const handleLogout = () => {
                 <li>
                   <RouterLink to="/cua-hang" class="client-footer-link">
                     <span>Tất cả sản phẩm</span>
+                  </RouterLink>
+                </li>
+                <li>
+                  <RouterLink to="/goi-y" class="client-footer-link">
+                    <span>Quiz gợi ý chọn giày</span>
                   </RouterLink>
                 </li>
                 <li>

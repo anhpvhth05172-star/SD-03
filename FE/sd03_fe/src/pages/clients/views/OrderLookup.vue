@@ -1,8 +1,9 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, watch, onMounted, onUnmounted } from "vue";
 import { useRoute } from "vue-router";
 import QRCode from "qrcode";
 import * as store from "../store";
+import { updateMyOrderAddress } from "@/api/invoice";
 import { getUser, getToken as getSessionToken, isKhachHangDangNhap } from "@/utils/auth";
 import { notifyToast } from "@/utils/notify";
 
@@ -337,7 +338,104 @@ const displayedPhoneOrders = computed(() => {
   return phoneOrders.value.filter(isPendingOrder);
 });
 
+const ADDRESS_PATTERN = /^[\p{L}\p{N}\s.,\x2f()-]+$/u;
+const editingAddress = ref(false);
+const addressDraft = ref("");
+const addressSaving = ref(false);
+const addressError = ref("");
+
+const canEditCurrentAddress = computed(() => {
+  const order = currentResult.value;
+  if (!order || !order.id || !isKhachHangDangNhap() || !isMine(order)) {
+    return false;
+  }
+  return toStandardStatusCode(order.status || order.maTrangThai) === "CHO_XAC_NHAN";
+});
+
+function startEditAddress() {
+  if (!canEditCurrentAddress.value) return;
+  addressDraft.value = String(currentResult.value?.address || "").trim();
+  addressError.value = "";
+  editingAddress.value = true;
+}
+
+function cancelEditAddress() {
+  editingAddress.value = false;
+  addressError.value = "";
+  addressDraft.value = "";
+}
+
+async function saveEditedAddress() {
+  if (!canEditCurrentAddress.value || addressSaving.value) return;
+  const trimmed = String(addressDraft.value || "").trim();
+  if (!trimmed) {
+    addressError.value = "Địa chỉ nhận hàng không được để trống";
+    return;
+  }
+  if (trimmed.length < 2) {
+    addressError.value = "Địa chỉ nhận hàng phải có ít nhất 2 ký tự";
+    return;
+  }
+  if (trimmed.length > 500) {
+    addressError.value = "Địa chỉ nhận hàng quá độ dài tối đa (500 ký tự)";
+    return;
+  }
+  if (!ADDRESS_PATTERN.test(trimmed)) {
+    addressError.value = "Địa chỉ nhận hàng chứa ký tự không hợp lệ";
+    return;
+  }
+
+  const orderId = currentResult.value.id;
+  addressSaving.value = true;
+  addressError.value = "";
+  try {
+    const updated = await updateMyOrderAddress(orderId, trimmed);
+    const savedAddress = String(updated?.diaChiNhanHang || trimmed).trim();
+    if (currentResult.value?.id === orderId) {
+      currentResult.value.address = savedAddress;
+      if (updated?.ngayCapNhat) {
+        currentResult.value.updatedDate = updated.ngayCapNhat;
+        currentResult.value.rawUpdatedDate = updated.ngayCapNhat;
+      }
+    }
+    for (const listRef of [recentOrders, phoneOrders]) {
+      const idx = listRef.value.findIndex((item) => item?.id === orderId);
+      if (idx !== -1) {
+        listRef.value[idx].address = savedAddress;
+      }
+    }
+    try {
+      const history = await getJson(`${HOA_DON_API}/cua-toi/${orderId}/lich-su`);
+      if (Array.isArray(history) && currentResult.value?.id === orderId) {
+        currentResult.value.history = history;
+      }
+    } catch {
+      // ignore history refresh failure
+    }
+    cancelEditAddress();
+    notifyToast("Đã cập nhật địa chỉ", "Địa chỉ giao hàng đã được lưu.", "success", 2500);
+  } catch (err) {
+    addressError.value = err?.response?.data?.message || err?.message || "Không thể cập nhật địa chỉ giao hàng";
+  } finally {
+    addressSaving.value = false;
+  }
+}
+
+watch(
+  () => [
+    currentResult.value?.id,
+    toStandardStatusCode(currentResult.value?.status || currentResult.value?.maTrangThai),
+  ],
+  ([nextId, nextStatus], [prevId, prevStatus] = []) => {
+    if (!nextId || nextId !== prevId || (prevStatus === "CHO_XAC_NHAN" && nextStatus !== "CHO_XAC_NHAN")) {
+      cancelEditAddress();
+    }
+  },
+  { flush: "sync" },
+);
+
 async function selectOrder(o) {
+  cancelEditAddress();
   currentResult.value = o;
   window.scrollTo({ top: 0, behavior: "smooth" });
   if (o && o.id && (!o.history || !o.history.length)) {
@@ -353,6 +451,7 @@ async function selectOrder(o) {
 }
 
 function backFromDetail() {
+  cancelEditAddress();
   if (phoneOrders.value.length > 1) {
     currentResult.value = null;
   } else {
@@ -710,6 +809,9 @@ async function pollRealtimeUpdate() {
               5000
             );
           } else {
+            if (!editingAddress.value) {
+              currentResult.value.address = fresh.address;
+            }
             currentResult.value.note = fresh.note;
             currentResult.value.updatedDate = fresh.updatedDate;
             currentResult.value.rawUpdatedDate = fresh.rawUpdatedDate;
@@ -1515,8 +1617,57 @@ async function confirmRetryQrPayment() {
                   ><strong>{{ currentResult.phone || "—" }}</strong>
                 </div>
                 <div class="ol-kv">
-                  <span>Địa chỉ giao</span
-                  ><strong>{{ currentResult.address || "—" }}</strong>
+                  <span>Địa chỉ giao</span>
+                  <div class="d-flex flex-column align-items-end gap-1" style="max-width: 72%;">
+                    <strong>{{ currentResult.address || "—" }}</strong>
+                    <button
+                      v-if="canEditCurrentAddress && !editingAddress"
+                      type="button"
+                      class="btn btn-outline-primary btn-sm py-0 px-2"
+                      style="font-size: 0.78rem;"
+                      @click="startEditAddress"
+                    >
+                      <i class="bi bi-pencil-square me-1"></i>Sửa địa chỉ
+                    </button>
+                  </div>
+                </div>
+                <div
+                  v-if="editingAddress && canEditCurrentAddress"
+                  class="py-2"
+                  style="border-bottom: 1px dashed #e5e7eb;"
+                >
+                  <label class="form-label small text-muted mb-1">Chỉnh sửa địa chỉ giao hàng</label>
+                  <textarea
+                    v-model="addressDraft"
+                    rows="2"
+                    maxlength="500"
+                    class="form-control form-control-sm"
+                    :class="{ 'is-invalid': Boolean(addressError) }"
+                    placeholder="Nhập địa chỉ nhận hàng mới"
+                    @input="addressError = ''"
+                  ></textarea>
+                  <div v-if="addressError" class="invalid-feedback d-block">{{ addressError }}</div>
+                  <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
+                    <small class="text-muted" style="font-size: 0.75rem;">Phí vận chuyển và tổng tiền giữ nguyên.</small>
+                    <div class="d-flex gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        class="btn btn-outline-secondary btn-sm py-1 px-2"
+                        :disabled="addressSaving"
+                        @click="cancelEditAddress"
+                      >
+                        Hủy
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-primary btn-sm py-1 px-2"
+                        :disabled="addressSaving"
+                        @click="saveEditedAddress"
+                      >
+                        {{ addressSaving ? "Đang lưu..." : "Lưu địa chỉ" }}
+                      </button>
+                    </div>
+                  </div>
                 </div>
                 <div class="ol-kv">
                   <span>Thanh toán</span

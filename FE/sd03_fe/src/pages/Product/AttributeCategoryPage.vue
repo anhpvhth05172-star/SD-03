@@ -131,14 +131,20 @@ const resetFilters = () => {
   showToast('Đã đặt lại bộ lọc về mặc định', 'success')
 }
 
+const refreshData = async () => {
+  await fetchAttributes(activeTab.value)
+  showToast('Đã làm mới dữ liệu!', 'success')
+}
+
 const copyHex = (hex) => {
   if (!hex) return
-  navigator.clipboard.writeText(hex.toUpperCase())
-  showToast(`Đã sao chép mã màu ${hex.toUpperCase()}!`, 'success')
+  const text = hex.toUpperCase()
+  navigator.clipboard?.writeText?.(text)?.catch?.(() => {})
+  showToast(`Đã sao chép mã màu ${text}!`, 'success')
 }
 
 const currentPage = ref(1)
-const pageSize = ref(5)
+const pageSize = ref(10)
 const pageSizeOptions = [5, 10, 20, 50]
 
 watch([activeTab, searchQuery, statusFilter, pageSize], () => {
@@ -412,6 +418,21 @@ const executeDeleteFast = async (item) => {
       </div>
     </div>
 
+    <div class="attribute-tabs-bar" role="tablist" aria-label="Danh mục thuộc tính">
+      <button
+        v-for="t in tabs"
+        :key="t.id"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === t.id"
+        class="tab-btn"
+        :class="{ active: activeTab === t.id }"
+        @click="switchTab(t.id)"
+      >
+        {{ t.label }}
+      </button>
+    </div>
+
     <div class="filter-box">
       <div class="filter-row">
         <div class="search-box">
@@ -444,6 +465,14 @@ const executeDeleteFast = async (item) => {
             </svg>
             Đặt lại bộ lọc
           </button>
+          <button class="btn btn-reset-filter btn-refresh" @click="refreshData" title="Làm mới danh sách từ máy chủ">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <polyline points="23 4 23 10 17 10"></polyline>
+              <polyline points="1 20 1 14 7 14"></polyline>
+              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+            </svg>
+            Làm mới
+          </button>
         </div>
       </div>
     </div>
@@ -453,13 +482,6 @@ const executeDeleteFast = async (item) => {
         <div class="head-left">
           <h2 class="card-title">Danh sách {{ activeTabInfo.label.toLowerCase() }}</h2>
           <span class="items-count-pill">{{ currentTabItems.length }} mục</span>
-        </div>
-
-        <div class="head-right">
-          <label class="page-size-label">Hiển thị:</label>
-          <select v-model="pageSize" class="page-size-select">
-            <option v-for="opt in pageSizeOptions" :key="opt" :value="opt">{{ opt }} mục / trang</option>
-          </select>
         </div>
       </div>
 
@@ -487,7 +509,7 @@ const executeDeleteFast = async (item) => {
                 </div>
               </td>
               <td class="text-center">
-                <div v-if="activeTab === 'mau_sac'" class="color-preview-cell" @click="copyHex(item.mo_ta)"
+                <div v-if="activeTab === 'mau_sac'" class="color-preview-cell" @click="copyHex(item.mo_ta || '#64748B')"
                   title="Click để sao chép mã màu">
                   <span class="color-circle"
                     :style="{ backgroundColor: (item.mo_ta && item.mo_ta.startsWith('#')) ? item.mo_ta : '#64748b', border: item.mo_ta === '#ffffff' ? '1px solid #cbd5e1' : 'none' }"></span>
@@ -541,6 +563,7 @@ const executeDeleteFast = async (item) => {
         :from="paginatedItems.length ? (currentPage - 1) * pageSize + 1 : 0"
         :to="(currentPage - 1) * pageSize + paginatedItems.length"
         :sizes="pageSizeOptions"
+        :show-size-selector="false"
         label="thuộc tính"
         @change="(p) => { currentPage = p + 1 }"
         @size-change="(s) => { pageSize = s; currentPage = 1 }"

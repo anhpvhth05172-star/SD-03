@@ -93,10 +93,15 @@ const resetFilter = () => {
   getData(0);
 };
 
+const isExhausted = (d) =>
+  d?.soLuong != null && Number(d.soLuongDaSuDung ?? 0) >= Number(d.soLuong);
+
 /* ---------------- Bật / tắt trạng thái ---------------- */
 const toggleTrangThai = async (item) => {
-  // Không cho bật lại nếu đã hết hạn
-  if (new Date(item.ngayKetThuc) < new Date() && !item.trangThai) {
+  const willActivate = !item.trangThai;
+
+  // Không cho kích hoạt lại nếu đã hết hạn hoặc hết lượt
+  if (willActivate && item.ngayKetThuc && new Date(item.ngayKetThuc) < new Date()) {
     Swal.fire({
       icon: "warning",
       title: "Không thể kích hoạt",
@@ -105,14 +110,21 @@ const toggleTrangThai = async (item) => {
     });
     return;
   }
-
-  const willActivate = !item.trangThai;
+  if (willActivate && isExhausted(item)) {
+    Swal.fire({
+      icon: "warning",
+      title: "Không thể kích hoạt",
+      text: "Phiếu đã hết lượt sử dụng, hãy tăng số lượng trước khi kích hoạt lại",
+      confirmButtonColor: "#dc2626",
+    });
+    return;
+  }
 
   const { isConfirmed } = await Swal.fire({
     icon: "question",
-    title: willActivate ? "Kích hoạt phiếu?" : "Ngừng hoạt động phiếu?",
+    title: willActivate ? "Kích hoạt phiếu?" : "Bỏ kích hoạt phiếu?",
     text: `Bạn có chắc muốn ${
-      willActivate ? "kích hoạt" : "ngừng hoạt động"
+      willActivate ? "kích hoạt" : "bỏ kích hoạt"
     } phiếu "${item.tenPhieuGiamGia}" không?`,
     showCancelButton: true,
     confirmButtonText: "Xác nhận",
@@ -130,11 +142,18 @@ const toggleTrangThai = async (item) => {
   try {
     const res = await axios.put(
       apiDiscount + `admin/phieu-giam-gia/toggle-trang-thai/${item.id}`,
+      { trangThai: willActivate },
     );
     item.trangThai = res.data.trangThai; // đồng bộ lại từ server
+    try {
+      localStorage.removeItem("voucher_initial_list_cache");
+    } catch {
+      // ignore storage failure
+    }
+    await getData(page.value);
     Swal.fire({
       icon: "success",
-      title: "Cập nhật thành công",
+      title: res.data?.message || "Cập nhật thành công",
       timer: 1200,
       showConfirmButton: false,
     });
@@ -161,8 +180,16 @@ const onSizeChange = (s) => {
 };
 
 /* ---------------- Định dạng ---------------- */
-const formatDiscount = (v) =>
-  v <= 100 ? v + "%" : v.toLocaleString("vi-VN") + "đ";
+const formatDiscount = (d) => {
+  if (d && typeof d === "object") {
+    return d.loaiGiamGia === "PERCENT"
+      ? `${d.giaTriGiam}%`
+      : `${Number(d.giaTriGiam || 0).toLocaleString("vi-VN")}đ`;
+  }
+  return d <= 100 ? d + "%" : Number(d || 0).toLocaleString("vi-VN") + "đ";
+};
+
+const formatMoney = (v) => `${Number(v || 0).toLocaleString("vi-VN")}đ`;
 
 const formatDate = (s) => {
   if (!s) return "";
@@ -179,6 +206,7 @@ const getStatus = (d) => {
 
   if (!d.trangThai) return "Ngừng hoạt động";
   if (end < now) return "Hết hạn";
+  if (isExhausted(d)) return "Hết lượt";
   if (start > now) return "Sắp diễn ra";
   return "Đang hoạt động";
 };
@@ -269,6 +297,7 @@ onMounted(() => getData(0));
               { value: '', label: 'Tất cả' },
               { value: 'active', label: 'Đang hoạt động' },
               { value: 'upcoming', label: 'Sắp diễn ra' },
+              { value: 'exhausted', label: 'Hết lượt' },
               { value: 'expired', label: 'Hết hạn' },
               { value: 'inactive', label: 'Ngừng hoạt động' },
             ]"
@@ -382,14 +411,16 @@ onMounted(() => getData(0));
           <thead>
             <tr>
               <th>STT</th>
-              <th>Mã PGG</th>
-              <th>Tên PGG</th>
-              <th>Loại phiếu</th>
-              <th>Số lượng</th>
+              <th>Mã phiếu</th>
+              <th>Tên phiếu</th>
+              <th>Loại giảm</th>
               <th>Giá trị giảm</th>
-              <th>Thời gian áp dụng</th>
+              <th>Đơn tối thiểu</th>
+              <th>Số lượng</th>
+              <th>Phạm vi</th>
+              <th>Thời gian</th>
               <th>Trạng thái</th>
-              <th>Hành động</th>
+              <th>Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -397,6 +428,12 @@ onMounted(() => getData(0));
               <td>{{ page * pageSize + i + 1 }}</td>
               <td>{{ d.maPhieuGiamGia }}</td>
               <td>{{ d.tenPhieuGiamGia }}</td>
+              <td>{{ d.loaiGiamGia === "PERCENT" ? "Giảm theo %" : "Giảm tiền" }}</td>
+              <td style="font-weight: bold">
+                {{ formatDiscount(d) }}
+              </td>
+              <td>{{ formatMoney(d.hoaDonToiThieu) }}</td>
+              <td>{{ d.soLuongDaSuDung ?? 0 }} / {{ d.soLuong }}</td>
               <td>
                 <span
                   class="badge"
@@ -406,10 +443,6 @@ onMounted(() => getData(0));
                 >
                   {{ d.phamVi === "CONG_KHAI" ? "Công khai" : "Cá nhân" }}
                 </span>
-              </td>
-              <td>{{ d.soLuong }}</td>
-              <td style="font-weight: bold">
-                {{ formatDiscount(d.giaTriGiam) }}
               </td>
               <td>
                 {{ formatDate(d.ngayBatDau) }} - {{ formatDate(d.ngayKetThuc) }}
@@ -422,14 +455,24 @@ onMounted(() => getData(0));
               </td>
               <td>
                 <div class="act-group">
-                  <!-- Switch bật/tắt trạng thái (có xác nhận SweetAlert) -->
+                  <!-- Switch bật/tắt trạng thái (cho phép tắt phiếu đang bật kể cả đã hết hạn/hết lượt) -->
                   <label class="switch">
                     <input
                       type="checkbox"
-                      :checked="
-                        d.trangThai && new Date(d.ngayKetThuc) >= new Date()
+                      :checked="Boolean(d.trangThai)"
+                      :disabled="
+                        !d.trangThai &&
+                        (new Date(d.ngayKetThuc) < new Date() || isExhausted(d))
                       "
-                      :disabled="new Date(d.ngayKetThuc) < new Date()"
+                      :title="
+                        d.trangThai
+                          ? 'Bấm để bỏ kích hoạt phiếu'
+                          : new Date(d.ngayKetThuc) < new Date()
+                            ? 'Phiếu đã hết hạn, không thể kích hoạt lại'
+                            : isExhausted(d)
+                              ? 'Phiếu đã hết lượt sử dụng'
+                              : 'Bấm để kích hoạt phiếu'
+                      "
                       @click.prevent="toggleTrangThai(d)"
                     />
                     <span class="slider"></span>
@@ -458,7 +501,7 @@ onMounted(() => getData(0));
               </td>
             </tr>
             <tr v-if="!listDiscount.length">
-              <td colspan="9" style="text-align: center">Không có dữ liệu</td>
+              <td colspan="11" style="text-align: center">Không có dữ liệu</td>
             </tr>
           </tbody>
         </table>

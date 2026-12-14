@@ -59,3 +59,18 @@ export const getBienTheBySanPham = (idSanPham) =>
     })
     .then((r) => r.data)
 
+/**
+ * Lấy danh sách biến thể đang kinh doanh phục vụ lọc size/màu phía client
+ */
+export const getAllBienTheClient = (params = {}) =>
+  http
+    .get('/v1/san-pham-chi-tiet', {
+      params: {
+        page: 0,
+        size: 500,
+        trangThai: true,
+        ...params,
+      },
+    })
+    .then((r) => r.data)
+

@@ -465,29 +465,37 @@ class HoaDonValidationTest {
 
 
     @Test
-    void nhanVienRong_KhiSua_BiTuChoi() {
+    void doiNhanVien_TaiQuay_KhiSua_BiTuChoi() {
         chuanBi(spct(true, true));
-        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hoaDon("CHO_XAC_NHAN")));
-        HoaDonRequest req = yeuCau(new BigDecimal("500000"));
-        req.setIdNhanVien(null);
-
-        assertThatThrownBy(() -> service.update(HD_ID, req))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Vui lòng chọn nhân viên");
-    }
-
-    @Test
-    void nhanVienKhongTonTai_KhiSua_BiTuChoi() {
-        chuanBi(spct(true, true));
-        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hoaDon("CHO_XAC_NHAN")));
-        when(nhanVienRepository.findById(999L)).thenReturn(Optional.empty());
+        HoaDon hd = hoaDon("CHO_XAC_NHAN");
+        hd.setLoaiDon("TAI_QUAY");
+        hd.setPhiVanChuyen(new BigDecimal("50000"));
+        NhanVien nv = new NhanVien();
+        nv.setId(NV_ID);
+        hd.setNhanVien(nv);
+        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hd));
         HoaDonRequest req = yeuCau(new BigDecimal("500000"));
         req.setMaHoaDon("HD001");
         req.setIdNhanVien(999L);
 
         assertThatThrownBy(() -> service.update(HD_ID, req))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Nhân viên không tồn tại");
+            .hasMessageContaining("Không được thay đổi nhân viên phụ trách");
+    }
+
+    @Test
+    void doiLoaiDon_KhiSua_BiTuChoi() {
+        chuanBi(spct(true, true));
+        HoaDon hd = hoaDon("CHO_XAC_NHAN");
+        hd.setPhiVanChuyen(new BigDecimal("50000"));
+        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hd));
+        HoaDonRequest req = yeuCau(new BigDecimal("500000"));
+        req.setMaHoaDon("HD001");
+        req.setLoaiDon("Tại quầy");
+
+        assertThatThrownBy(() -> service.update(HD_ID, req))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Không được thay đổi loại đơn");
     }
 
     @Test
@@ -659,18 +667,26 @@ class HoaDonValidationTest {
     @Test
     void suaHoaDonChoXacNhan_GiuMaVaTrangThaiCapNhatTruong() {
         chuanBi(spct(true, true));
-        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hoaDon("CHO_XAC_NHAN")));
+        HoaDon hd = hoaDon("CHO_XAC_NHAN");
+        hd.setLoaiDon("TAI_QUAY");
+        hd.setTenKhachHang("Nguyen Van A");
+        hd.setSoDienThoaiKhachHang("0912345678");
+        hd.setPhiVanChuyen(new BigDecimal("50000"));
+        hd.setDiaChiNhanHang("10 Le Loi");
+        when(hoaDonRepository.findByIdForUpdate(HD_ID)).thenReturn(Optional.of(hd));
         HoaDonRequest req = yeuCau(new BigDecimal("500000"));
         req.setMaHoaDon("HD001");
-        req.setTenKhachHang("Nguyen Van B");
-        req.setSoDienThoaiKhachHang("0987654321");
+        req.setDiaChiNhanHang("123 Nguyen Trai, Quan 1");
+        req.setGhiChu("Giao gio hanh chinh");
 
         HoaDonDTO dto = service.update(HD_ID, req);
 
         assertThat(dto.getId()).isEqualTo(HD_ID);
         assertThat(dto.getMaHoaDon()).isEqualTo("HD001");
         assertThat(dto.getTrangThai()).isEqualTo("Chờ xác nhận");
-        assertThat(dto.getTenKhachHang()).isEqualTo("Nguyen Van B");
+        assertThat(dto.getTenKhachHang()).isEqualTo("Nguyen Van A");
+        assertThat(dto.getDiaChiNhanHang()).isEqualTo("123 Nguyen Trai, Quan 1");
+        assertThat(dto.getGhiChu()).isEqualTo("Giao gio hanh chinh");
     }
 
     @Test

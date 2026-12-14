@@ -1563,3 +1563,65 @@ input:checked + .slider:before {
   opacity: 0.65;
   cursor: not-allowed;
 }
+
+.import-modal {
+  max-width: 560px;
+  width: 92vw;
+}
+
+.import-template-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  margin-bottom: 14px;
+}
+
+.import-sub {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.import-dropzone {
+  padding: 20px;
+  border: 1.5px dashed #cbd5e1;
+  border-radius: 10px;
+  text-align: center;
+  cursor: pointer;
+  color: #475569;
+  font-size: 13.5px;
+  background: #ffffff;
+}
+
+.import-dropzone:hover {
+  border-color: #dc2626;
+  background: #fef2f2;
+}
+
+.import-result-box {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  font-size: 13px;
+  color: #166534;
+}
+
+.import-result-box.has-errors {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.import-error-list {
+  margin: 6px 0 0 18px;
+  padding: 0;
+  max-height: 140px;
+  overflow-y: auto;
+}

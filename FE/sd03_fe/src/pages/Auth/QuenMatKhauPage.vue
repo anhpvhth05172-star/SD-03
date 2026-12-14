@@ -13,6 +13,8 @@ const email = ref('')
 const maOTP = ref('')
 const matKhauMoi = ref('')
 const xacNhan = ref('')
+const hienMatKhauMoi = ref(false)
+const hienXacNhan = ref(false)
 const error = ref('')
 const loading = ref(false)
 const thongBao = ref('')
@@ -134,21 +136,41 @@ const datLai = async () => {
         </div>
         <div class="field">
           <label>Mật khẩu mới</label>
-          <input
-            v-model="matKhauMoi"
-            type="password"
-            placeholder="Tối thiểu 6 ký tự"
-            autocomplete="new-password"
-          />
+          <div class="password-wrap">
+            <input
+              v-model="matKhauMoi"
+              :type="hienMatKhauMoi ? 'text' : 'password'"
+              placeholder="Tối thiểu 6 ký tự"
+              autocomplete="new-password"
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              :aria-label="hienMatKhauMoi ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'"
+              @click="hienMatKhauMoi = !hienMatKhauMoi"
+            >
+              <i :class="hienMatKhauMoi ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+            </button>
+          </div>
         </div>
         <div class="field">
           <label>Xác nhận mật khẩu mới</label>
-          <input
-            v-model="xacNhan"
-            type="password"
-            placeholder="Nhập lại mật khẩu mới"
-            autocomplete="new-password"
-          />
+          <div class="password-wrap">
+            <input
+              v-model="xacNhan"
+              :type="hienXacNhan ? 'text' : 'password'"
+              placeholder="Nhập lại mật khẩu mới"
+              autocomplete="new-password"
+            />
+            <button
+              type="button"
+              class="password-toggle"
+              :aria-label="hienXacNhan ? 'Ẩn xác nhận mật khẩu' : 'Hiện xác nhận mật khẩu'"
+              @click="hienXacNhan = !hienXacNhan"
+            >
+              <i :class="hienXacNhan ? 'bi bi-eye-slash' : 'bi bi-eye'"></i>
+            </button>
+          </div>
         </div>
         <p v-if="error" class="auth-error">{{ error }}</p>
         <button class="auth-btn" type="submit" :disabled="loading">
@@ -218,6 +240,34 @@ const datLai = async () => {
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
+}
+
+.password-wrap {
+  position: relative;
+}
+
+.password-wrap input {
+  padding-right: 40px;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+
+.password-toggle:hover {
+  color: #0f172a;
 }
 .field input:focus {
   outline: none;

@@ -8,7 +8,10 @@ import { listInvoices } from '../api/invoice'
 
 defineProps({
   title: { type: String, default: '' },
+  sidebarCollapsed: { type: Boolean, default: false },
 })
+
+const emit = defineEmits(['toggle-sidebar'])
 
 const route = useRoute()
 const router = useRouter()
@@ -65,15 +68,32 @@ const xulyDangXuat = async () => {
 
 <template>
   <header class="app-header">
-    <nav class="breadcrumb">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
-        stroke-linejoin="round">
-        <path d="M3.5 10.5L12 3.5l8.5 7v9a1.5 1.5 0 0 1-1.5 1.5h-4.5v-6h-5v6H5a1.5 1.5 0 0 1-1.5-1.5v-9z" />
-      </svg>
-      <span class="crumb">Trang chủ</span>
-      <span class="crumb-sep">/</span>
-      <span class="crumb-current">{{ title }}</span>
-    </nav>
+    <div class="header-left">
+      <button
+        type="button"
+        class="sidebar-toggle-btn"
+        :aria-label="sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'"
+        :title="sidebarCollapsed ? 'Mở rộng menu' : 'Thu gọn menu'"
+        @click="emit('toggle-sidebar')"
+      >
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+
+      <nav class="breadcrumb">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
+          stroke-linejoin="round">
+          <path d="M3.5 10.5L12 3.5l8.5 7v9a1.5 1.5 0 0 1-1.5 1.5h-4.5v-6h-5v6H5a1.5 1.5 0 0 1-1.5-1.5v-9z" />
+        </svg>
+        <span class="crumb">Trang chủ</span>
+        <span class="crumb-sep">/</span>
+        <span class="crumb-current">{{ title }}</span>
+      </nav>
+    </div>
 
     <div class="auth-box">
       <div v-if="isAdmin" class="notification-wrap">
@@ -134,6 +154,32 @@ const xulyDangXuat = async () => {
   justify-content: space-between;
   gap: 20px;
   padding: 0 24px;
+}
+
+.header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.sidebar-toggle-btn {
+  width: 36px;
+  height: 36px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.sidebar-toggle-btn:hover {
+  background: #f8fafc;
+  border-color: #cbd5e1;
 }
 
 .breadcrumb {

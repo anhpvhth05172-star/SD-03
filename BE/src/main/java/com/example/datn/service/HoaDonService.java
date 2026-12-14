@@ -753,7 +753,9 @@ public class HoaDonService {
                     "Chỉ hóa đơn Chờ xác nhận mới được sửa (trạng thái hiện tại: "
                             + toTenTrangThai(hoaDon.getTrangThai()) + ")");
         }
-        validateHeader(req, id);
+        if (req == null || isBlank(req.getMaHoaDon())) {
+            throw new IllegalArgumentException("Mã hóa đơn không được để trống");
+        }
         if (!req.getMaHoaDon().trim().equals(hoaDon.getMaHoaDon())) {
             throw new IllegalArgumentException("Không được thay đổi mã hóa đơn");
         }
@@ -765,61 +767,155 @@ public class HoaDonService {
         if (!chiTietHienTai.isEmpty() && sanPhamTrongDonBiThayDoi(chiTietHienTai, req.getChiTiet())) {
             throw new IllegalArgumentException("Không được chỉnh sửa danh sách sản phẩm trong hóa đơn");
         }
-        if (req.getToProvinceId() == null && hoaDon.getToProvinceId() != null) {
-            req.setToProvinceId(hoaDon.getToProvinceId());
-            req.setToDistrictId(hoaDon.getToDistrictId());
-            req.setToWardCode(hoaDon.getToWardCode());
-        }
-        if (req.getPhiVanChuyen() == null) {
-            xacDinhPhiVanChuyenOnline(req);
-        } else if ("ONLINE".equals(toMaLoaiDon(req.getLoaiDon()))) {
-            if (req.getToProvinceId() == null)
-                req.setToProvinceId(201);
-            if (req.getToDistrictId() == null)
-                req.setToDistrictId(1);
-            if (isBlank(req.getToWardCode()))
-                req.setToWardCode("001");
-        }
-        if ("ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon()) && req.getIdNhanVien() == null) {
-            if (hoaDon.getNhanVien() != null) {
-                req.setIdNhanVien(hoaDon.getNhanVien().getId());
-            } else {
-                Long idNv = idNhanVienSession();
-                if (idNv != null) {
-                    req.setIdNhanVien(idNv);
-                }
+
+        // Khóa toàn bộ thông tin đơn hàng ngoại trừ địa chỉ nhận hàng và ghi chú khi Chờ xác nhận
+        if (!isBlank(req.getLoaiDon())) {
+            String loaiReq = "ONLINE".equalsIgnoreCase(toMaLoaiDon(req.getLoaiDon())) ? "ONLINE" : "TAI_QUAY";
+            String loaiDb = "ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon()) ? "ONLINE" : "TAI_QUAY";
+            if (!loaiDb.equals(loaiReq)) {
+                throw new IllegalArgumentException("Không được thay đổi loại đơn khi cập nhật hóa đơn");
             }
         }
-        fillHeader(hoaDon, req);
-        PhieuGiamGia phieu = khoaVaKiemTraCoBan(req);
-        lichSuSuDungRepository.deleteByHoaDonId(hoaDon.getId());
-        if (phieu != null && req.getIdKhachHang() != null) {
-            kiemTraGioiHanSuDung(phieu, req.getIdKhachHang(), hoaDon.getId());
+        if (hoaDon.getPhuongThucThanhToan() != null && req.getIdPhuongThucThanhToan() != null
+                && !hoaDon.getPhuongThucThanhToan().getId().equals(req.getIdPhuongThucThanhToan())) {
+            throw new IllegalArgumentException("Không được thay đổi phương thức thanh toán khi cập nhật hóa đơn");
         }
-        List<Long> idsCanKhoa = new ArrayList<>();
-        chiTietHoaDonRepository.findByHoaDonId(hoaDon.getId()).stream()
-                .map(c -> c.getSanPhamChiTiet().getId()).forEach(idsCanKhoa::add);
-        if (req.getChiTiet() != null) {
-            req.getChiTiet().stream().map(ChiTietHoaDonRequest::getIdSanPhamChiTiet)
-                    .filter(java.util.Objects::nonNull).forEach(idsCanKhoa::add);
+        Long idKhDb = hoaDon.getKhachHang() != null ? hoaDon.getKhachHang().getId() : null;
+        if (!Objects.equals(idKhDb, req.getIdKhachHang())) {
+            throw new IllegalArgumentException("Không được thay đổi tài khoản khách hàng khi cập nhật hóa đơn");
         }
-        if (!idsCanKhoa.isEmpty()) {
-            sanPhamChiTietRepository.findAllByIdForUpdate(idsCanKhoa.stream().distinct().sorted().toList());
+        if (!"ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon())
+                && hoaDon.getNhanVien() != null
+                && req.getIdNhanVien() != null
+                && !hoaDon.getNhanVien().getId().equals(req.getIdNhanVien())) {
+            throw new IllegalArgumentException("Không được thay đổi nhân viên phụ trách khi cập nhật hóa đơn");
         }
-        if (daTruKho(hoaDon)) {
-            hoanTonKho(hoaDon.getId());
+        if (!isBlank(hoaDon.getTenKhachHang()) && req.getTenKhachHang() != null
+                && !hoaDon.getTenKhachHang().trim().equals(req.getTenKhachHang().trim())) {
+            throw new IllegalArgumentException("Không được thay đổi tên người nhận hàng khi cập nhật hóa đơn");
         }
-        BigDecimal tienSauGiamCu = hoaDon.getTienSauGiamGia() != null ? hoaDon.getTienSauGiamGia() : BigDecimal.ZERO;
-        List<DongTinh> lines = tinhToanVaLuu(hoaDon, req);
-        chiTietHoaDonRepository.deleteByHoaDonId(hoaDon.getId());
-        luuCacDong(hoaDon, lines, req);
-        if (phieu != null) {
-            ghiLichSuSuDung(hoaDon, phieu);
+        if (!isBlank(hoaDon.getSoDienThoaiKhachHang()) && req.getSoDienThoaiKhachHang() != null
+                && !hoaDon.getSoDienThoaiKhachHang().trim().equals(req.getSoDienThoaiKhachHang().trim())) {
+            throw new IllegalArgumentException("Không được thay đổi số điện thoại nhận hàng khi cập nhật hóa đơn");
         }
-        BigDecimal tienSauGiamMoi = hoaDon.getTienSauGiamGia() != null ? hoaDon.getTienSauGiamGia() : BigDecimal.ZERO;
-        ghiLichSuCapNhat(hoaDon, req.getGhiChu(), tienSauGiamCu, tienSauGiamMoi);
-        guiEmailHoaDonTuDong(hoaDon, req != null ? req.getEmail() : null);
-        return toFullDTO(hoaDon);
+        BigDecimal phiDb = hoaDon.getPhiVanChuyen() != null ? hoaDon.getPhiVanChuyen() : BigDecimal.ZERO;
+        if (req.getPhiVanChuyen() != null && phiDb.compareTo(req.getPhiVanChuyen()) != 0) {
+            throw new IllegalArgumentException("Không được thay đổi phí vận chuyển khi cập nhật hóa đơn");
+        }
+        Long idPggDb = hoaDon.getPhieuGiamGia() != null ? hoaDon.getPhieuGiamGia().getId() : null;
+        if (!Objects.equals(idPggDb, req.getIdPhieuGiamGia())) {
+            throw new IllegalArgumentException("Không được thay đổi phiếu giảm giá khi cập nhật hóa đơn");
+        }
+
+        boolean batBuocDiaChi = "ONLINE".equalsIgnoreCase(hoaDon.getLoaiDon()) || !isBlank(hoaDon.getDiaChiNhanHang());
+        String diaChiCu = hoaDon.getDiaChiNhanHang();
+        String diaChiMoi = chuanHoaVaKiemTraDiaChiCapNhat(req.getDiaChiNhanHang(), batBuocDiaChi);
+
+        String ghiChuMoi = blankToNull(req.getGhiChu());
+        if (ghiChuMoi != null) {
+            if (ghiChuMoi.length() > GHI_CHU_TOI_DA) {
+                throw new IllegalArgumentException("Ghi chú quá độ dài tối đa (" + GHI_CHU_TOI_DA + " ký tự)");
+            }
+            if (KY_TU_CONTROL.matcher(ghiChuMoi).find()) {
+                throw new IllegalArgumentException("Ghi chú chứa ký tự không hợp lệ");
+            }
+        }
+        String ghiChuHienTai = hoaDon.getGhiChu();
+        String emailTagHienTai = null;
+        if (!isBlank(ghiChuHienTai)) {
+            var emailMatcher = Pattern.compile("\\[EMAIL:[^\\]]+\\]").matcher(ghiChuHienTai);
+            if (emailMatcher.find()) {
+                emailTagHienTai = emailMatcher.group();
+            }
+        }
+        if (!isBlank(req.getEmail())) {
+            String emailTag = "[EMAIL:" + req.getEmail().trim() + "]";
+            if (ghiChuMoi == null || !ghiChuMoi.contains("[EMAIL:")) {
+                ghiChuMoi = ghiChuMoi == null ? emailTag : ghiChuMoi + " " + emailTag;
+            }
+        } else if (emailTagHienTai != null && (ghiChuMoi == null || !ghiChuMoi.contains("[EMAIL:"))) {
+            ghiChuMoi = ghiChuMoi == null ? emailTagHienTai : ghiChuMoi + " " + emailTagHienTai;
+        }
+
+        hoaDon.setDiaChiNhanHang(diaChiMoi);
+        hoaDon.setGhiChu(ghiChuMoi);
+        hoaDon.setNguoiCapNhat(nguoiCapNhatHienTai());
+        hoaDon.setNgayCapNhat(LocalDateTime.now());
+        HoaDon saved = hoaDonRepository.save(hoaDon);
+
+        ghiLichSuCapNhatDiaChi(saved, diaChiCu, diaChiMoi, req.getGhiChu(), "Cập nhật thông tin giao nhận khi Chờ xác nhận");
+        guiEmailHoaDonTuDong(saved, req.getEmail());
+        return toFullDTO(saved);
+    }
+
+    @Transactional
+    public HoaDonDTO capNhatDiaChiCuaToi(Long id, String diaChiNhanHang) {
+        Long idKhachHang = idKhachHangDangNhap();
+        HoaDon hoaDon = hoaDonRepository.findByIdForUpdate(id)
+                .filter(h -> !h.isDaXoa() && h.getKhachHang() != null
+                        && idKhachHang.equals(h.getKhachHang().getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Không tìm thấy đơn hàng"));
+        if (!"CHO_XAC_NHAN".equals(hoaDon.getTrangThai())) {
+            throw new IllegalArgumentException("Chỉ được sửa địa chỉ khi đơn hàng đang ở trạng thái Chờ xác nhận");
+        }
+        String diaChiCu = hoaDon.getDiaChiNhanHang();
+        String diaChiMoi = chuanHoaVaKiemTraDiaChiCapNhat(diaChiNhanHang, true);
+        hoaDon.setDiaChiNhanHang(diaChiMoi);
+        hoaDon.setNguoiCapNhat(String.valueOf(idKhachHang));
+        hoaDon.setNgayCapNhat(LocalDateTime.now());
+        HoaDon saved = hoaDonRepository.save(hoaDon);
+        ghiLichSuCapNhatDiaChi(saved, diaChiCu, diaChiMoi, null, "Khách hàng cập nhật địa chỉ nhận hàng khi Chờ xác nhận");
+        return toFullDTO(saved);
+    }
+
+    private String chuanHoaVaKiemTraDiaChiCapNhat(String diaChiMoi, boolean batBuoc) {
+        if (isBlank(diaChiMoi)) {
+            if (batBuoc) {
+                throw new IllegalArgumentException("Địa chỉ nhận hàng không được để trống");
+            }
+            return null;
+        }
+        String clean = diaChiMoi.trim();
+        if (clean.length() < 2) {
+            throw new IllegalArgumentException("Địa chỉ nhận hàng phải có ít nhất 2 ký tự");
+        }
+        if (clean.length() > DIA_CHI_TOI_DA) {
+            throw new IllegalArgumentException("Địa chỉ nhận hàng quá độ dài tối đa (" + DIA_CHI_TOI_DA + " ký tự)");
+        }
+        if (!DIA_CHI_HOP_LE.matcher(clean).matches()) {
+            throw new IllegalArgumentException("Địa chỉ nhận hàng chứa ký tự không hợp lệ");
+        }
+        return clean;
+    }
+
+    private void ghiLichSuCapNhatDiaChi(
+            HoaDon hoaDon,
+            String diaChiCu,
+            String diaChiMoi,
+            String ghiChuThem,
+            String moTaMacDinh) {
+        LichSuHoaDon lichSu = new LichSuHoaDon();
+        lichSu.setHoaDon(hoaDon);
+        lichSu.setTrangThai(hoaDon.getTrangThai());
+        lichSu.setHanhDong("CAP_NHAT_DIA_CHI");
+        StringBuilder sb = new StringBuilder();
+        if (!Objects.equals(diaChiCu, diaChiMoi) && (!isBlank(diaChiCu) || !isBlank(diaChiMoi))) {
+            sb.append("Cập nhật địa chỉ nhận hàng: ")
+              .append(isBlank(diaChiCu) ? "Chưa có" : diaChiCu)
+              .append(" -> ")
+              .append(isBlank(diaChiMoi) ? "Trống" : diaChiMoi);
+        } else {
+            sb.append(moTaMacDinh);
+        }
+        if (!isBlank(ghiChuThem)) {
+            String cleanNote = ghiChuThem.trim().replaceAll("\\s*\\[EMAIL:[^\\]]+\\]", "").trim();
+            if (!cleanNote.isEmpty()) {
+                sb.append(". ").append(cleanNote);
+            }
+        }
+        lichSu.setGhiChu(sb.toString());
+        lichSu.setNguoiThaoTac(tenNguoiThaoTacHienTai());
+        lichSuHoaDonRepository.save(lichSu);
     }
 
     private boolean sanPhamTrongDonBiThayDoi(List<ChiTietHoaDon> cu, List<ChiTietHoaDonRequest> moi) {
@@ -1140,6 +1236,8 @@ public class HoaDonService {
                 if (!isBlank(ghiChuPhu)) {
                     ghiChuNguoiDung = ghiChuPhu.trim();
                 }
+            } else if ("CAP_NHAT_DIA_CHI".equals(e.getHanhDong())) {
+                ghiChuNguoiDung = ghiChuGoc.trim();
             }
         }
         String nguoiThaoTac = e.getNguoiThaoTac();
@@ -1301,6 +1399,12 @@ public class HoaDonService {
         }
         if (req.getPhiVanChuyen().compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("Phí vận chuyển không được âm");
+        }
+        if (req.getPhiVanChuyen().stripTrailingZeros().scale() > 0) {
+            throw new IllegalArgumentException("Phí vận chuyển phải là số nguyên hợp lệ");
+        }
+        if (req.getPhiVanChuyen().compareTo(BigDecimal.valueOf(100_000_000L)) > 0) {
+            throw new IllegalArgumentException("Phí vận chuyển không được vượt quá 100.000.000đ");
         }
         if ("TAI_QUAY".equals(toMaLoaiDon(req.getLoaiDon()))) {
             req.setPhiVanChuyen(BigDecimal.ZERO);
@@ -1640,6 +1744,12 @@ public class HoaDonService {
                     : donGiaDb;
             if (donGia == null || donGia.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new IllegalArgumentException("Giá bán của biến thể không hợp lệ");
+            }
+            if (donGia.stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("Đơn giá sản phẩm phải là số nguyên hợp lệ");
+            }
+            if (donGia.compareTo(BigDecimal.valueOf(1_000_000_000L)) > 0) {
+                throw new IllegalArgumentException("Đơn giá sản phẩm không được vượt quá 1.000.000.000đ");
             }
             BigDecimal thanhTien = donGia.multiply(BigDecimal.valueOf(d.getSoLuong()));
             dong.add(new DongTinh(spct, d, donGia, thanhTien));
@@ -2443,8 +2553,16 @@ public class HoaDonService {
         if (req == null) {
             throw new IllegalArgumentException("Dữ liệu đơn chờ không hợp lệ");
         }
-        if (req.getPhiVanChuyen() != null && req.getPhiVanChuyen().compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Phí vận chuyển không được âm");
+        if (req.getPhiVanChuyen() != null) {
+            if (req.getPhiVanChuyen().compareTo(BigDecimal.ZERO) < 0) {
+                throw new IllegalArgumentException("Phí vận chuyển không được âm");
+            }
+            if (req.getPhiVanChuyen().stripTrailingZeros().scale() > 0) {
+                throw new IllegalArgumentException("Phí vận chuyển phải là số nguyên hợp lệ");
+            }
+            if (req.getPhiVanChuyen().compareTo(BigDecimal.valueOf(100_000_000L)) > 0) {
+                throw new IllegalArgumentException("Phí vận chuyển không được vượt quá 100.000.000đ");
+            }
         }
         if (!isBlank(req.getSoDienThoaiKhachHang())
                 && !SO_DIEN_THOAI_HOP_LE.matcher(req.getSoDienThoaiKhachHang().trim()).matches()) {

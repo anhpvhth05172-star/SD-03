@@ -9,7 +9,11 @@ export const chuanHoaKhoangTrang = (v) => (v === null || v === undefined ? '' : 
 
 export const emailHopLe = (v) => {
   if (isBlank(v)) return ''
-  return /^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(String(v).trim()) ? '' : 'Email không hợp lệ'
+  const s = String(v).trim()
+  if (!/^[\w.+-]+@[\w-]+(\.[\w-]+)+$/.test(s)) return 'Email không hợp lệ'
+  const local = s.split('@')[0]
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return 'Email không hợp lệ'
+  return ''
 }
 
 export const soDienThoaiHopLe = (v) => {

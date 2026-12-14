@@ -15,6 +15,8 @@ const form = ref({
 })
 const error = ref('')
 const loading = ref(false)
+const hienMatKhau = ref(false)
+const hienXacNhan = ref(false)
 
 const submit = async () => {
   error.value = ''
@@ -93,11 +95,33 @@ const submit = async () => {
         </div>
         <div class="field">
           <label>Mật khẩu</label>
-          <input v-model="form.matKhau" type="password" placeholder="Tối thiểu 6 ký tự" />
+          <div class="password-wrap">
+            <input v-model="form.matKhau" :type="hienMatKhau ? 'text' : 'password'" placeholder="Tối thiểu 6 ký tự" />
+            <button
+              class="password-toggle"
+              type="button"
+              tabindex="-1"
+              :aria-label="hienMatKhau ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'"
+              @click="hienMatKhau = !hienMatKhau"
+            >
+              <i :class="hienMatKhau ? 'bi bi-eye-slash' : 'bi bi-eye'" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
         <div class="field">
           <label>Xác nhận mật khẩu</label>
-          <input v-model="form.xacNhanMatKhau" type="password" placeholder="Nhập lại mật khẩu" />
+          <div class="password-wrap">
+            <input v-model="form.xacNhanMatKhau" :type="hienXacNhan ? 'text' : 'password'" placeholder="Nhập lại mật khẩu" />
+            <button
+              class="password-toggle"
+              type="button"
+              tabindex="-1"
+              :aria-label="hienXacNhan ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'"
+              @click="hienXacNhan = !hienXacNhan"
+            >
+              <i :class="hienXacNhan ? 'bi bi-eye-slash' : 'bi bi-eye'" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
 
         <p v-if="error" class="auth-error">{{ error }}</p>
@@ -175,6 +199,28 @@ const submit = async () => {
   border-radius: 8px;
   font-size: 14px;
   box-sizing: border-box;
+}
+.password-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.password-wrap input {
+  padding-right: 40px;
+}
+.password-toggle {
+  position: absolute;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  padding: 4px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+.password-toggle i {
+  font-size: 17px;
 }
 .auth-error {
   color: #dc2626;

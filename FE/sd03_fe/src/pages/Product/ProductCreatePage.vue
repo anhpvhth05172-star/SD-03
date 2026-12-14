@@ -117,13 +117,13 @@ const showToast = (message, type = 'success') => {
 const fetchOptions = async () => {
   try {
     const [bRes, cRes, mRes, sRes, oRes, colRes, szRes] = await Promise.all([
-      apiFetch(`${API_BASE}/attributes/thuong_hieu`),
-      apiFetch(`${API_BASE}/attributes/loai_giay`),
-      apiFetch(`${API_BASE}/attributes/chat_lieu`),
-      apiFetch(`${API_BASE}/attributes/kieu_dang`),
-      apiFetch(`${API_BASE}/attributes/xuat_xu`),
-      apiFetch(`${API_BASE}/attributes/mau_sac`),
-      apiFetch(`${API_BASE}/attributes/kich_co`)
+      apiFetch(`${API_BASE}/attributes/thuong_hieu?activeOnly=true`),
+      apiFetch(`${API_BASE}/attributes/loai_giay?activeOnly=true`),
+      apiFetch(`${API_BASE}/attributes/chat_lieu?activeOnly=true`),
+      apiFetch(`${API_BASE}/attributes/kieu_dang?activeOnly=true`),
+      apiFetch(`${API_BASE}/attributes/xuat_xu?activeOnly=true`),
+      apiFetch(`${API_BASE}/attributes/mau_sac?activeOnly=true`),
+      apiFetch(`${API_BASE}/attributes/kich_co?activeOnly=true`)
     ])
 
     if (bRes.ok) brandOptions.value = await bRes.json()
@@ -233,8 +233,12 @@ const applyBulkValues = () => {
   let priceNum = null
   if (hasPrice) {
     priceNum = Number(defaultPrice.value)
-    if (isNaN(priceNum) || priceNum < 1000 || priceNum > 1000000000) {
-      showToast('Giá bán mặc định phải là số từ 1,000đ đến 1,000,000,000đ!', 'warning')
+    if (!Number.isFinite(priceNum) || !Number.isInteger(priceNum)) {
+      showToast('Giá bán mặc định phải là số nguyên hợp lệ!', 'warning')
+      return
+    }
+    if (priceNum < 1000 || priceNum > 1000000000) {
+      showToast('Giá bán mặc định phải từ 1.000đ đến 1.000.000.000đ!', 'warning')
       return
     }
   }
@@ -546,8 +550,12 @@ const saveProduct = async (confirmMerge = false) => {
             invalidVariantError = `Biến thể (Màu: ${group.colorName}, Size: ${item.sizeName}) có số lượng không hợp lệ (phải từ 0 đến 100,000).`
             break
           }
-          if (isEmptyPrice || isNaN(price) || price < 1000 || price > 1000000000) {
-            invalidVariantError = `Biến thể (Màu: ${group.colorName}, Size: ${item.sizeName}) có giá bán không hợp lệ (phải từ 1,000đ đến 1,000,000,000đ).`
+          if (isEmptyPrice || !Number.isFinite(price) || !Number.isInteger(price)) {
+            invalidVariantError = `Biến thể (Màu: ${group.colorName}, Size: ${item.sizeName}) có giá bán phải là số nguyên hợp lệ.`
+            break
+          }
+          if (price < 1000 || price > 1000000000) {
+            invalidVariantError = `Biến thể (Màu: ${group.colorName}, Size: ${item.sizeName}) có giá bán phải từ 1.000đ đến 1.000.000.000đ.`
             break
           }
 
@@ -880,7 +888,7 @@ onMounted(() => {
 
           <div class="bulk-field" style="min-width: 200px;">
             <label class="bulk-lbl required">Giá bán mặc định</label>
-            <CurrencyInput v-model="defaultPrice" placeholder="Nhập giá mặc định..." />
+            <CurrencyInput v-model="defaultPrice" :reject-decimal="true" placeholder="Nhập giá mặc định..." />
           </div>
 
           <button class="btn btn-outline-red" @click="applyBulkValues">Áp dụng</button>
@@ -919,7 +927,7 @@ onMounted(() => {
                 <input v-model.number="item.qty" type="number" class="table-num-input" placeholder="Nhập số lượng..." min="0" />
               </td>
               <td>
-                <CurrencyInput v-model="item.price" placeholder="Nhập giá..." />
+                <CurrencyInput v-model="item.price" :reject-decimal="true" placeholder="Nhập giá..." />
               </td>
               <td class="text-center">
                 <button class="btn-icon-trash" @click="removeItem(gIdx, iIdx)" title="Xóa">

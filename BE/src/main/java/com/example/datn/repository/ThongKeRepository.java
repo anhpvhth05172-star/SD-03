@@ -16,7 +16,7 @@ public interface ThongKeRepository extends JpaRepository<com.example.datn.entity
     @Query("""
         SELECT new com.example.datn.dto.ThongKe.HoaDonThongKeRow(
             h.id, h.trangThai, h.tienSauGiamGia, h.daXoa,
-            ptt.maPhuongThuc, h.loaiDon)
+            ptt.maPhuongThuc, h.loaiDon, h.phiVanChuyen)
         FROM HoaDon h
         LEFT JOIN h.phuongThucThanhToan ptt
         WHERE h.ngayTao >= :tu AND h.ngayTao < :den
@@ -70,7 +70,7 @@ public interface ThongKeRepository extends JpaRepository<com.example.datn.entity
             nv.tenTaiKhoan, h.loaiDon,
             COALESCE(ptt.tenPhuongThuc, 'Chưa xác định'),
             ptt.maPhuongThuc,
-            h.trangThai, h.tienSauGiamGia, h.daXoa)
+            h.trangThai, h.tienSauGiamGia, h.daXoa, h.phiVanChuyen)
         FROM HoaDon h
         LEFT JOIN h.nhanVien nv
         LEFT JOIN h.phuongThucThanhToan ptt

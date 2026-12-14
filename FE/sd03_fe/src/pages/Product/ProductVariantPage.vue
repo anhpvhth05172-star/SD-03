@@ -51,6 +51,16 @@ const getAvailableVariantStock = (item) => {
   return Math.max(0, Number(item?.stock ?? item?.soLuong ?? 0))
 }
 
+const getStockStatus = (item) => {
+  if (!item || item.trangThai === false) {
+    return { label: 'Ngừng bán', cls: 'stock-stop' }
+  }
+  const avail = getAvailableVariantStock(item)
+  if (avail <= 0) return { label: 'Hết hàng', cls: 'stock-out' }
+  if (avail < 5) return { label: 'Sắp hết hàng', cls: 'stock-low' }
+  return { label: 'Đang bán', cls: 'stock-in' }
+}
+
 let lastFocusRefreshAt = 0
 const handleWindowFocus = () => {
   if (isEditModalOpen.value || isAddModalOpen.value || isQuickAddModalOpen.value) return
@@ -347,6 +357,28 @@ const toggleStatus = async (item) => {
   } catch (err) {
     item.trangThai = oldStatus
     showToastNotice('Lỗi kết nối', 'Không thể kết nối tới máy chủ', 'danger')
+  }
+}
+
+const deleteVariant = async (item) => {
+  const itemCode = item?.maCtsp || item?.maSp || `SKU-${item?.id}`
+  const ok = await notifyDeleteConfirm(`biến thể "${itemCode}"`)
+  if (!ok) return
+
+  try {
+    const res = await apiFetch(`${API_BASE}/san-pham-chi-tiet/${item.id}`, { method: 'DELETE' })
+    if (res.ok) {
+      selectedIds.value = selectedIds.value.filter(id => id !== item.id)
+      notifySuccess('Thành công', `Đã xóa biến thể "${itemCode}" thành công!`)
+      fetchVariants(false)
+    } else {
+      const err = await res.json().catch(() => ({}))
+      const errorMsg = err.message || err.error || 'Không thể xóa biến thể này!'
+      notifyError('Không thể xóa biến thể', errorMsg)
+    }
+  } catch (err) {
+    console.error('Delete variant error:', err)
+    notifyError('Lỗi kết nối', 'Không thể kết nối tới máy chủ')
   }
 }
 
@@ -743,6 +775,7 @@ const addForm = reactive({
   idKichCo: '',
   stock: '',
   price: '',
+  trongLuong: '',
   trangThai: true,
   imagePreview: null,
   existingColorImage: null
@@ -803,6 +836,7 @@ const openAddVariantModal = () => {
   addForm.idKichCo = ''
   addForm.stock = ''
   addForm.price = ''
+  addForm.trongLuong = ''
   addForm.trangThai = true
   addForm.imagePreview = null
   addForm.existingColorImage = null
@@ -814,7 +848,7 @@ const onAddColorChange = () => {
   addForm.imagePreview = null
   if (!addForm.idMauSac) return
 
-  const targetSpId = addForm.idSanPham || filters.idSanPham || route.query.idSanPham
+  const targetSpId = addForm.idSanPham
   const match = variants.value.find(v =>
     (!targetSpId || Number(v.idSanPham) === Number(targetSpId)) &&
     Number(v.idMauSac) === Number(addForm.idMauSac) &&
@@ -874,7 +908,7 @@ const triggerAddImageUpload = () => {
 
 const saveAddVariant = async () => {
   addFormError.value = ''
-  const targetIdSanPham = addForm.idSanPham || filters.idSanPham || route.query.idSanPham
+  const targetIdSanPham = addForm.idSanPham
   if (!targetIdSanPham) {
     addFormError.value = 'Vui lòng chọn sản phẩm cần thêm biến thể!'
     return
@@ -887,14 +921,39 @@ const saveAddVariant = async () => {
     addFormError.value = 'Vui lòng chọn kích cỡ cho biến thể!'
     return
   }
+  if (addForm.stock === '' || addForm.stock === null || addForm.stock === undefined) {
+    addFormError.value = 'Vui lòng nhập số lượng biến thể!'
+    return
+  }
   const stockNum = Number(addForm.stock)
-  if (addForm.stock === '' || addForm.stock === null || addForm.stock === undefined || !Number.isInteger(stockNum) || stockNum < 0 || stockNum > 100000) {
-    addFormError.value = 'Số lượng tồn phải là số nguyên từ 0 đến 100,000!'
+  if (!Number.isFinite(stockNum) || !Number.isInteger(stockNum)) {
+    addFormError.value = 'Số lượng biến thể phải là số nguyên hợp lệ!'
+    return
+  }
+  if (stockNum < 0 || stockNum > 100000) {
+    addFormError.value = 'Số lượng biến thể phải từ 0 đến 100,000 sản phẩm!'
+    return
+  }
+  if (addForm.price === '' || addForm.price === null || addForm.price === undefined) {
+    addFormError.value = 'Vui lòng nhập giá bán biến thể!'
     return
   }
   const priceNum = Number(addForm.price)
-  if (addForm.price === '' || addForm.price === null || addForm.price === undefined || !Number.isFinite(priceNum) || priceNum < 1000 || priceNum > 1000000000) {
-    addFormError.value = 'Giá bán phải từ 1,000 VNĐ đến 1,000,000,000 VNĐ!'
+  if (!Number.isFinite(priceNum) || !Number.isInteger(priceNum)) {
+    addFormError.value = 'Giá bán biến thể phải là số nguyên hợp lệ!'
+    return
+  }
+  if (priceNum < 1000 || priceNum > 1000000000) {
+    addFormError.value = 'Giá bán biến thể phải từ 1.000 VNĐ đến 1.000.000.000 VNĐ!'
+    return
+  }
+  if (addForm.trongLuong === '' || addForm.trongLuong === null || addForm.trongLuong === undefined) {
+    addFormError.value = 'Vui lòng nhập trọng lượng (gram)!'
+    return
+  }
+  const weightNum = Number(addForm.trongLuong)
+  if (!Number.isFinite(weightNum) || weightNum < 0 || weightNum > 10000) {
+    addFormError.value = 'Trọng lượng phải từ 0 đến 10,000 gram!'
     return
   }
 
@@ -926,6 +985,7 @@ const saveAddVariant = async () => {
       idKichCo: Number(addForm.idKichCo),
       soLuong: stockNum,
       giaBan: priceNum,
+      trongLuong: weightNum,
       trangThai: addForm.trangThai !== false,
       hinhAnh: addForm.imagePreview || addForm.existingColorImage || null
     }]
@@ -966,6 +1026,7 @@ const editForm = reactive({
   idKichCo: '',
   stock: 10,
   price: 1000000,
+  trongLuong: '',
   trangThai: true,
   imagePreview: null,
   existingColorImage: null
@@ -974,7 +1035,8 @@ const editErrors = reactive({
   idMauSac: '',
   idKichCo: '',
   stock: '',
-  price: ''
+  price: '',
+  trongLuong: ''
 })
 const formError = ref('')
 
@@ -983,12 +1045,13 @@ const resetEditErrors = () => {
   editErrors.idKichCo = ''
   editErrors.stock = ''
   editErrors.price = ''
+  editErrors.trongLuong = ''
   formError.value = ''
 }
 
 
 const preventInvalidQtyKey = (e) => {
-  if (['e', 'E', '+', '-', '.'].includes(e.key)) {
+  if (['e', 'E', '+'].includes(e.key)) {
     e.preventDefault()
   }
 }
@@ -1002,29 +1065,25 @@ const handleQtyFocus = (e) => {
 }
 
 const normalizeEditStock = () => {
-  if (editForm.stock === '' || editForm.stock === null || editForm.stock === undefined || isNaN(editForm.stock)) {
-    editForm.stock = 0
-  } else {
-    editForm.stock = Math.max(0, Math.min(100000, Math.floor(Number(editForm.stock))))
-  }
   validateEditField('stock')
 }
 
 const normalizeAddStock = () => {
-  if (addForm.stock === '' || addForm.stock === null || addForm.stock === undefined || isNaN(addForm.stock)) {
-    addForm.stock = ''
-  } else {
-    addForm.stock = Math.max(0, Math.min(100000, Math.floor(Number(addForm.stock))))
-  }
 }
 
 const handleEditPriceInput = (val) => {
   if (val !== undefined) {
     editForm.price = val
   }
-  const num = Number(editForm.price)
-  if (!isNaN(num) && num >= 1000 && num <= 1000000000) {
+  if (editForm.price === '' || editForm.price === null || editForm.price === undefined) {
     editErrors.price = ''
+    return
+  }
+  const num = Number(editForm.price)
+  if (!isNaN(num) && Number.isInteger(num) && num >= 1000 && num <= 1000000000) {
+    editErrors.price = ''
+  } else {
+    validateEditField('price')
   }
 }
 
@@ -1071,12 +1130,28 @@ const validateEditField = (field) => {
       const num = Number(val)
       if (isNaN(num)) {
         editErrors.price = 'Giá bán phải là số hợp lệ!'
+      } else if (!Number.isInteger(num)) {
+        editErrors.price = 'Giá bán phải là số nguyên hợp lệ!'
       } else if (num < 1000) {
-        editErrors.price = 'Giá bán phải từ 1,000 VNĐ trở lên!'
+        editErrors.price = 'Giá bán phải từ 1.000 VNĐ trở lên!'
       } else if (num > 1000000000) {
-        editErrors.price = 'Giá bán tối đa là 1,000,000,000 VNĐ!'
+        editErrors.price = 'Giá bán tối đa là 1.000.000.000 VNĐ!'
       } else {
         editErrors.price = ''
+      }
+    }
+  }
+
+  if (field === 'trongLuong') {
+    const val = editForm.trongLuong
+    if (val === '' || val === null || val === undefined) {
+      editErrors.trongLuong = ''
+    } else {
+      const num = Number(val)
+      if (!Number.isFinite(num) || num < 0 || num > 10000) {
+        editErrors.trongLuong = 'Trọng lượng phải từ 0 đến 10,000 gram!'
+      } else {
+        editErrors.trongLuong = ''
       }
     }
   }
@@ -1087,8 +1162,9 @@ const validateEditForm = () => {
   validateEditField('idKichCo')
   validateEditField('stock')
   validateEditField('price')
+  validateEditField('trongLuong')
 
-  const hasFieldError = !!(editErrors.idMauSac || editErrors.idKichCo || editErrors.stock || editErrors.price)
+  const hasFieldError = !!(editErrors.idMauSac || editErrors.idKichCo || editErrors.stock || editErrors.price || editErrors.trongLuong)
   if (hasFieldError) {
     formError.value = 'Vui lòng điền đầy đủ và chính xác các thông tin bắt buộc!'
     return false
@@ -1150,6 +1226,7 @@ const openEditModal = (item) => {
     ? Number(item.dbStock)
     : (item.stock !== undefined && item.stock !== null ? Number(item.stock) : 10)
   editForm.price = item.price !== undefined && item.price !== null ? Number(item.price) : 1000000
+  editForm.trongLuong = item.trongLuong !== undefined && item.trongLuong !== null ? Number(item.trongLuong) : ''
   editForm.trangThai = item.trangThai !== false
 
   editForm.imagePreview = null
@@ -1211,6 +1288,7 @@ const saveEditVariant = async () => {
       idKichCo: Number(editForm.idKichCo),
       soLuong: stockNum,
       giaBan: priceNum,
+      trongLuong: (editForm.trongLuong === '' || editForm.trongLuong === null || editForm.trongLuong === undefined) ? null : Number(editForm.trongLuong),
       trangThai: editForm.trangThai !== false,
       maChiTietSanPham: editForm.maCtsp,
       hinhAnh: editForm.imagePreview || editForm.existingColorImage || null
@@ -1350,18 +1428,16 @@ onUnmounted(() => {
             Đặt lại bộ lọc
           </button>
 
-          <transition name="fade">
-            <button v-if="selectedIds.length > 0" class="btn-card-action btn-card-qr" @click="openBatchQrModal"
-              :disabled="isGeneratingQr" title="Xem và tải mã QR cho các biến thể đã chọn">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="3" y="3" width="7" height="7"></rect>
-                <rect x="14" y="3" width="7" height="7"></rect>
-                <rect x="14" y="14" width="7" height="7"></rect>
-                <rect x="3" y="14" width="7" height="7"></rect>
-              </svg>
-              {{ isGeneratingQr ? 'Đang tạo QR...' : `Tải QR (${selectedIds.length})` }}
-            </button>
-          </transition>
+          <button class="btn-card-action btn-card-qr" @click="openBatchQrModal"
+            :disabled="isGeneratingQr" title="Xem và tải mã QR cho các biến thể đã chọn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="7" height="7"></rect>
+              <rect x="14" y="3" width="7" height="7"></rect>
+              <rect x="14" y="14" width="7" height="7"></rect>
+              <rect x="3" y="14" width="7" height="7"></rect>
+            </svg>
+            {{ isGeneratingQr ? 'Đang tạo QR...' : (selectedIds.length > 0 ? `Tải QR (${selectedIds.length})` : 'Tải QR') }}
+          </button>
 
           <button class="btn-card-action btn-card-excel" @click="exportVariantsToExcel" :disabled="isExporting"
             title="Xuất danh sách biến thể ra file Excel">
@@ -1425,12 +1501,6 @@ onUnmounted(() => {
             Tải QR ({{ selectedIds.length }})
           </button>
         </div>
-        <div class="head-right">
-          <span class="page-size-label">Hiển thị:</span>
-          <select v-model="pageSize" class="page-size-select" @change="fetchVariants(false)">
-            <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }} bản ghi/trang</option>
-          </select>
-        </div>
       </div>
 
       <div class="table-responsive">
@@ -1442,14 +1512,16 @@ onUnmounted(() => {
               </th>
               <th width="50" class="text-center">STT</th>
               <th width="80" class="text-center">ẢNH</th>
-              <th width="110" class="text-center">MÃ SP</th>
-              <th width="140" class="text-center">MÃ CTSP</th>
-              <th width="150" class="text-center">MÀU SẮC</th>
-              <th width="80" class="text-center">KÍCH CỠ</th>
-              <th width="100" class="text-center">SỐ LƯỢNG</th>
-              <th width="140" class="text-center">GIÁ BÁN</th>
-              <th width="140" class="text-center">TRẠNG THÁI</th>
-              <th width="160" class="text-center">HÀNH ĐỘNG</th>
+              <th width="100" class="text-center">MÃ SP</th>
+              <th width="140" class="text-center">MÃ BIẾN THỂ</th>
+              <th width="180" class="text-left">TÊN SẢN PHẨM</th>
+              <th width="130" class="text-center">MÀU SẮC</th>
+              <th width="75" class="text-center">KÍCH CỠ</th>
+              <th width="90" class="text-center">SỐ LƯỢNG</th>
+              <th width="130" class="text-center">GIÁ BÁN</th>
+              <th width="130" class="text-center">TÌNH TRẠNG KHO</th>
+              <th width="130" class="text-center">TRẠNG THÁI</th>
+              <th width="170" class="text-center">THAO TÁC</th>
             </tr>
           </thead>
           <tbody>
@@ -1473,6 +1545,9 @@ onUnmounted(() => {
                 <td>
                   <div class="skel-box skel-text"></div>
                 </td>
+                <td>
+                  <div class="skel-box skel-text"></div>
+                </td>
                 <td class="text-center">
                   <div class="skel-box skel-num"></div>
                 </td>
@@ -1481,6 +1556,9 @@ onUnmounted(() => {
                 </td>
                 <td>
                   <div class="skel-box skel-text"></div>
+                </td>
+                <td class="text-center">
+                  <div class="skel-box skel-pill"></div>
                 </td>
                 <td class="text-center">
                   <div class="skel-box skel-pill"></div>
@@ -1518,6 +1596,9 @@ onUnmounted(() => {
                 <td class="text-center code-ctsp-col">
                   <span class="sku-badge">{{ item.maCtsp || `SPCT0${item.id}` }}</span>
                 </td>
+                <td class="product-name-col" :title="item.tenSp || selectedProductName || ''">
+                  {{ item.tenSp || selectedProductName || '---' }}
+                </td>
                 <td class="text-center">
                   <div class="color-cell">
                     <span class="color-dot" :style="{ backgroundColor: getColorHex(item) }"></span>
@@ -1538,6 +1619,11 @@ onUnmounted(() => {
                     <span class="original-price">{{ formatPrice(item.price || 0) }}</span>
                   </div>
                   <span v-else>{{ formatPrice(item.price || 0) }}</span>
+                </td>
+                <td class="text-center">
+                  <span class="stock-status-pill" :class="getStockStatus(item).cls">
+                    {{ getStockStatus(item).label }}
+                  </span>
                 </td>
                 <td class="text-center">
                   <span class="simple-status-badge" :class="item.trangThai ? 'status-active' : 'status-inactive'">
@@ -1572,6 +1658,18 @@ onUnmounted(() => {
                         <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
                       </svg>
                     </button>
+
+                    <!-- Delete Button -->
+                    <button class="act-circle-btn del-btn" title="Xóa biến thể" @click="deleteVariant(item)">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                        stroke-width="2.2">
+                        <polyline points="3 6 5 6 21 6"></polyline>
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+                        <path d="M10 11v6"></path>
+                        <path d="M14 11v6"></path>
+                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+                      </svg>
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -1579,7 +1677,7 @@ onUnmounted(() => {
 
             <!-- Empty State -->
             <tr v-else>
-              <td colspan="11" class="empty-state-cell">
+              <td colspan="13" class="empty-state-cell">
                 <div class="empty-state-box">
                   <div class="empty-icon">👟</div>
                   <div class="empty-title">Không tìm thấy biến thể nào</div>
@@ -1595,7 +1693,8 @@ onUnmounted(() => {
       <!-- Pagination -->
       <div v-if="totalElements > 0" class="table-card-foot">
         <PaginationBar :page="currentPage" :total-pages="totalPages" :total-elements="totalElements"
-          :page-size="pageSize" :sizes="pageSizeOptions" :from="variants.length ? currentPage * pageSize + 1 : 0"
+          :page-size="pageSize" :sizes="pageSizeOptions" :show-size-selector="false"
+          :from="variants.length ? currentPage * pageSize + 1 : 0"
           :to="currentPage * pageSize + variants.length" label="biến thể" @change="changePage"
           @size-change="onSizeChange" />
       </div>
@@ -1745,7 +1844,8 @@ onUnmounted(() => {
               <div class="form-group">
                 <label class="form-lbl">Giá bán (VNĐ) <span class="required">*</span></label>
                 <CurrencyInput v-model="editForm.price" placeholder="Nhập giá bán..." :has-error="!!editErrors.price"
-                  @update:modelValue="handleEditPriceInput" @blur="validateEditField('price')" />
+                  :reject-decimal="true" @update:modelValue="handleEditPriceInput"
+                  @blur="validateEditField('price')" />
                 <span v-if="editErrors.price" class="field-error-msg">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                     <circle cx="12" cy="12" r="10"></circle>
@@ -1756,7 +1856,23 @@ onUnmounted(() => {
                 </span>
               </div>
 
-              <div class="form-group span-2">
+              <div class="form-group">
+                <label class="form-lbl">Trọng lượng (gram)</label>
+                <input v-model.number="editForm.trongLuong" data-field="trongLuong" type="number" min="0" max="10000"
+                  class="modal-input" :class="{ 'input-error': editErrors.trongLuong }"
+                  placeholder="Nhập trọng lượng (gram)..." @keydown="preventInvalidQtyKey"
+                  @input="validateEditField('trongLuong')" />
+                <span v-if="editErrors.trongLuong" class="field-error-msg">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                    <circle cx="12" cy="12" r="10"></circle>
+                    <line x1="12" y1="8" x2="12" y2="12"></line>
+                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
+                  </svg>
+                  {{ editErrors.trongLuong }}
+                </span>
+              </div>
+
+              <div class="form-group">
                 <label class="form-lbl">Trạng thái</label>
                 <SearchableSelect v-model="editForm.trangThai" :options="[
                   { value: true, label: 'Kinh doanh' },
@@ -1865,7 +1981,15 @@ onUnmounted(() => {
 
               <div class="form-group">
                 <label class="form-lbl">Giá bán (VNĐ) <span class="required">*</span></label>
-                <CurrencyInput v-model="addForm.price" placeholder="Nhập giá bán..." />
+                <CurrencyInput v-model="addForm.price" placeholder="Nhập giá bán..."
+                  :has-error="!!addFormError && addFormError.includes('Giá bán')"
+                  :reject-decimal="true" @update:modelValue="addFormError = ''" />
+              </div>
+
+              <div class="form-group span-2">
+                <label class="form-lbl">Trọng lượng (gram) <span class="required">*</span></label>
+                <input v-model.number="addForm.trongLuong" data-field="trongLuong" type="number" min="0" max="10000"
+                  class="modal-input" placeholder="Nhập trọng lượng (gram)..." @keydown="preventInvalidQtyKey" />
               </div>
 
               <div class="form-group span-2 image-section-box">

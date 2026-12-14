@@ -171,6 +171,36 @@ class ValidationRulesUnitTest {
 
         assertThatThrownBy(() -> service.toggleTrangThai(9L))
             .isInstanceOf(ResponseStatusException.class);
+
+        when(phieuRepo.save(any(PhieuGiamGia.class))).thenAnswer(inv -> {
+            PhieuGiamGia saved = inv.getArgument(0);
+            saved.setId(77L);
+            return saved;
+        });
+
+        PhieuGiamGiaRequest oneCharName = validPggRequest();
+        oneCharName.setTenPhieuGiamGia("A");
+        assertThat(service.themPhieuGiamGia(oneCharName)).isEqualTo(77L);
+
+        PhieuGiamGiaRequest overMaxQty = validPggRequest();
+        overMaxQty.setSoLuong(100001);
+        assertThatThrownBy(() -> service.themPhieuGiamGia(overMaxQty))
+            .isInstanceOf(ResponseStatusException.class);
+
+        PhieuGiamGiaRequest decimalPercent = validPggRequest();
+        decimalPercent.setGiaTriGiam(new BigDecimal("12.5"));
+        assertThatThrownBy(() -> service.themPhieuGiamGia(decimalPercent))
+            .isInstanceOf(ResponseStatusException.class);
+
+        PhieuGiamGiaRequest overMaxMinOrder = validPggRequest();
+        overMaxMinOrder.setHoaDonToiThieu(BigDecimal.valueOf(1_000_000_001L));
+        assertThatThrownBy(() -> service.themPhieuGiamGia(overMaxMinOrder))
+            .isInstanceOf(ResponseStatusException.class);
+
+        PhieuGiamGiaRequest decimalMinOrder = validPggRequest();
+        decimalMinOrder.setHoaDonToiThieu(new BigDecimal("10000.5"));
+        assertThatThrownBy(() -> service.themPhieuGiamGia(decimalMinOrder))
+            .isInstanceOf(ResponseStatusException.class);
     }
 
     @Test
@@ -228,6 +258,35 @@ class ValidationRulesUnitTest {
         reactivate.setTrangThai(true);
         assertThatThrownBy(() -> service.capNhat(3L, reactivate))
             .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void dotGiamGia_choPhepTen1KyTuVaChanPhanTramThapPhan() {
+        DotGiamGiaRepository dotRepo = mock(DotGiamGiaRepository.class);
+        DotGiamGiaChiTietRepository ctRepo = mock(DotGiamGiaChiTietRepository.class);
+        SanPhamChiTietRepository spctRepo = mock(SanPhamChiTietRepository.class);
+        DotGiamGiaServiceFinal service = new DotGiamGiaServiceFinal(dotRepo, ctRepo, spctRepo);
+
+        DotGiamGiaRequest decimalPct = validDggRequest();
+        decimalPct.setPhanTramGiam(new BigDecimal("12.5"));
+        assertThatThrownBy(() -> service.them(decimalPct))
+            .isInstanceOf(ResponseStatusException.class);
+
+        SanPhamChiTiet spct = new SanPhamChiTiet();
+        spct.setId(1L);
+        spct.setTrangThai(true);
+        when(dotRepo.existsByMaDotGiamGia(any())).thenReturn(false);
+        when(spctRepo.findAllById(any())).thenReturn(List.of(spct));
+        when(dotRepo.save(any(DotGiamGia.class))).thenAnswer(inv -> {
+            DotGiamGia saved = inv.getArgument(0);
+            saved.setId(99L);
+            return saved;
+        });
+
+        DotGiamGiaRequest oneCharName = validDggRequest();
+        oneCharName.setTenDotGiamGia("A");
+        oneCharName.setDanhSachSanPhamChiTietId(List.of(1L));
+        org.assertj.core.api.Assertions.assertThat(service.them(oneCharName)).isEqualTo(99L);
     }
 
     @Test

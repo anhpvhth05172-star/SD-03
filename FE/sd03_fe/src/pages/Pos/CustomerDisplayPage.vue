@@ -24,6 +24,19 @@ let clockTimer = null
 let pollTimer = null
 let broadcastChannel = null
 const isFullscreen = ref(false)
+const DISPLAY_HEARTBEAT_KEY = 'polyshoes_customer_display_heartbeat'
+
+const writeDisplayHeartbeat = () => {
+  try {
+    localStorage.setItem(DISPLAY_HEARTBEAT_KEY, String(Date.now()))
+  } catch {}
+}
+
+const clearDisplayHeartbeat = () => {
+  try {
+    localStorage.removeItem(DISPLAY_HEARTBEAT_KEY)
+  } catch {}
+}
 
 const formatCurrency = (val) => {
   return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(Number(val) || 0)
@@ -188,6 +201,9 @@ onMounted(() => {
   clockTimer = setInterval(updateClock, 1000)
   loadOrderFromStorage()
   loadPopupFromStorage()
+  writeDisplayHeartbeat()
+  window.addEventListener('beforeunload', clearDisplayHeartbeat)
+  window.addEventListener('pagehide', clearDisplayHeartbeat)
 
   // Đồng bộ qua BroadcastChannel tức thì
   try {
@@ -229,6 +245,7 @@ onMounted(() => {
   pollTimer = setInterval(() => {
     loadOrderFromStorage()
     loadPopupFromStorage()
+    writeDisplayHeartbeat()
   }, 1000)
 })
 
@@ -236,6 +253,9 @@ onUnmounted(() => {
   if (clockTimer) clearInterval(clockTimer)
   if (pollTimer) clearInterval(pollTimer)
   if (broadcastChannel) broadcastChannel.close()
+  window.removeEventListener('beforeunload', clearDisplayHeartbeat)
+  window.removeEventListener('pagehide', clearDisplayHeartbeat)
+  clearDisplayHeartbeat()
 })
 </script>
 

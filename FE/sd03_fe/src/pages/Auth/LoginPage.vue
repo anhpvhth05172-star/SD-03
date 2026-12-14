@@ -144,12 +144,7 @@ const duongDanSauDangNhap = (macDinh) => {
         </div>
 
         <div class="field">
-          <div class="field-heading">
-            <label for="login-password">Mật khẩu</label>
-            <router-link :to="{ path: '/quen-mat-khau', query: { cheDo } }" class="auth-forgot">
-              Quên mật khẩu?
-            </router-link>
-          </div>
+          <label for="login-password">Mật khẩu</label>
           <div class="input-wrap" :class="{ 'is-invalid': Boolean(fieldErrors.matKhau) }">
             <i class="bi bi-lock" aria-hidden="true"></i>
             <input
@@ -164,7 +159,7 @@ const duongDanSauDangNhap = (macDinh) => {
               @blur="fieldErrors.matKhau = validateMatKhau(form.matKhau)"
               @input="onPasswordInput"
             />
-            <button class="password-toggle" type="button" :aria-label="hienMatKhau ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'"
+            <button class="password-toggle" type="button" tabindex="-1" :aria-label="hienMatKhau ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'"
               @click="hienMatKhau = !hienMatKhau">
               <i :class="hienMatKhau ? 'bi bi-eye-slash' : 'bi bi-eye'" aria-hidden="true"></i>
             </button>
@@ -172,6 +167,12 @@ const duongDanSauDangNhap = (macDinh) => {
           <p v-if="fieldErrors.matKhau" id="login-password-error" class="field-error" role="alert">
             {{ fieldErrors.matKhau }}
           </p>
+        </div>
+
+        <div class="auth-options-row">
+          <router-link :to="{ path: '/quen-mat-khau', query: { cheDo } }" class="auth-forgot">
+            Quên mật khẩu?
+          </router-link>
         </div>
 
         <p v-if="error" class="auth-error">{{ error }}</p>
@@ -309,8 +310,31 @@ const duongDanSauDangNhap = (macDinh) => {
   cursor: pointer;
 }
 .password-toggle i { font-size: 17px; }
+.auth-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: -4px 0 16px;
+}
+.remember-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #475569;
+  cursor: pointer;
+  user-select: none;
+}
+.remember-row input[type='checkbox'] {
+  width: 15px;
+  height: 15px;
+  accent-color: #dc2626;
+  cursor: pointer;
+}
 .auth-forgot {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 13px;
   font-weight: 600;
   color: #dc2626;

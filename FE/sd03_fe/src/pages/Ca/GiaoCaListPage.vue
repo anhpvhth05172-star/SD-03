@@ -5,6 +5,7 @@ import { getUser } from '@/utils/auth'
 import { laAdmin } from '@/utils/session'
 import { formatVnd, formatDateTime } from '@/utils/format'
 import { getDangMo, getLichSu, moCa, getDanhSachCaLam } from '@/api/giaoCa'
+import CurrencyInput from '@/components/CurrencyInput.vue'
 import PaginationBar from '@/components/PaginationBar.vue'
 import SearchableSelect from '@/components/SearchableSelect.vue'
 import { notifyError, notifySuccess } from '@/utils/notify'
@@ -16,7 +17,7 @@ const router = useRouter()
 const list = ref([])
 const loading = ref(false)
 const page = ref(0)
-const pageSize = ref(5)
+const pageSize = ref(10)
 const totalPages = ref(0)
 const totalElements = ref(0)
 
@@ -151,9 +152,21 @@ const loadCaHienTai = async () => {
 
 const batDauCa = async () => {
   moCaError.value = ''
+  if (moCaForm.tienDauCa === '' || moCaForm.tienDauCa === null || moCaForm.tienDauCa === undefined) {
+    moCaError.value = 'Vui lòng nhập tiền đầu ca'
+    return
+  }
   const tienDauCa = Number(moCaForm.tienDauCa)
-  if (!Number.isFinite(tienDauCa) || tienDauCa < 0) {
-    moCaError.value = 'Tiền đầu ca phải là số không âm'
+  if (!Number.isFinite(tienDauCa) || !Number.isInteger(tienDauCa)) {
+    moCaError.value = 'Tiền đầu ca phải là số nguyên hợp lệ'
+    return
+  }
+  if (tienDauCa < 0) {
+    moCaError.value = 'Tiền đầu ca không được âm'
+    return
+  }
+  if (tienDauCa > 1000000000) {
+    moCaError.value = 'Tiền đầu ca không được vượt quá 1.000.000.000đ'
     return
   }
   if (moCaForm.ghiChu && moCaForm.ghiChu.trim().length > 255) {
@@ -265,7 +278,16 @@ watch(() => route.fullPath, () => {
       <div class="open-shift-fields">
         <div class="f-item">
           <label for="open-cash">Tiền đầu ca <b>*</b></label>
-          <input id="open-cash" v-model.number="moCaForm.tienDauCa" class="f-control" type="number" min="0" step="1000" required placeholder="Nhập tiền đầu ca" />
+          <CurrencyInput
+            v-model="moCaForm.tienDauCa"
+            input-id="open-cash"
+            :allow-zero="true"
+            :empty-value="''"
+            :reject-decimal="true"
+            align="left"
+            placeholder="Nhập tiền đầu ca..."
+            :has-error="Boolean(moCaError && moCaError.toLowerCase().includes('tiền đầu ca'))"
+          />
         </div>
         <div class="f-item">
           <label for="open-note">Ghi chú khi mở ca</label>

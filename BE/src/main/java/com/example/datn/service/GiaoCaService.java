@@ -56,6 +56,8 @@ public class GiaoCaService {
         return moCa(new com.example.datn.dto.MoCaRequest(tienDauCa, ghiChu));
     }
 
+    private static final long MAX_TIEN_CA = 1_000_000_000L;
+
     @Transactional
     public CaLamViecDto moCa(com.example.datn.dto.MoCaRequest request) {
         if (laAdmin()) {
@@ -68,6 +70,9 @@ public class GiaoCaService {
 
         if (tienDauCa == null || tienDauCa < 0) {
             throw bad("TIEN_DAU_CA", "Tiền đầu ca không được âm");
+        }
+        if (tienDauCa > MAX_TIEN_CA) {
+            throw bad("TIEN_DAU_CA_VUOT_TRAN", "Tiền đầu ca không được vượt quá 1.000.000.000đ");
         }
         if (caLamViecRepository.findFirstByTrangThaiAndDaXoaFalse(TRANG_THAI_DANG_MO).isPresent()) {
             throw bad("CA_DA_MO", "Hệ thống đã có ca bán hàng đang mở. Vui lòng kết ca trước đó!");
@@ -185,9 +190,15 @@ public class GiaoCaService {
         if (tienThucTe == null || tienThucTe < 0) {
             throw bad("TIEN_THUC_TE", "Tiền thực tế không được âm");
         }
+        if (tienThucTe > MAX_TIEN_CA) {
+            throw bad("TIEN_THUC_TE_VUOT_TRAN", "Tiền thực tế không được vượt quá 1.000.000.000đ");
+        }
         long tienChiHopLe = tienChi != null ? tienChi : 0L;
         if (tienChiHopLe < 0) {
             throw bad("TIEN_CHI", "Tiền chi trong ca không được âm");
+        }
+        if (tienChiHopLe > MAX_TIEN_CA) {
+            throw bad("TIEN_CHI_VUOT_TRAN", "Tiền chi trong ca không được vượt quá 1.000.000.000đ");
         }
         BigDecimal tienChiDec = BigDecimal.valueOf(tienChiHopLe);
         if (tienChiDec.compareTo(tongKet.getTienDuKien()) > 0) {

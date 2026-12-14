@@ -1114,16 +1114,16 @@ onBeforeUnmount(() => {
                     <span>{{ nhanHanhDongChinh(buocTiepTheoChinh) }}</span>
                   </button>
 
-                  <!-- Nút chỉnh sửa thông tin đơn hàng khi đang Chờ xác nhận -->
+                  <!-- Nút sửa địa chỉ / ghi chú đơn hàng khi đang Chờ xác nhận -->
                   <button
                     v-if="laChoXacNhan && !isTerminal"
                     class="btn-status-action btn-sua-don"
                     type="button"
                     :disabled="updatingStatus || isCheDoXem"
-                    :title="isCheDoXem ? 'Chưa mở ca làm việc (chế độ xem)' : 'Chỉnh sửa thông tin đơn hàng (địa chỉ, sản phẩm, phí ship...)'"
+                    :title="isCheDoXem ? 'Chưa mở ca làm việc (chế độ xem)' : 'Sửa địa chỉ nhận hàng và ghi chú khi đơn đang Chờ xác nhận'"
                     @click="router.push(`/hoa-don/${data.id}/sua`)"
                   >
-                    <span>Chỉnh sửa đơn hàng</span>
+                    <span>Sửa địa chỉ đơn hàng</span>
                   </button>
 
                   <!-- Các nút chuyển trạng thái phụ (Chờ hoàn tiền, Giao thất bại, Hủy) -->

@@ -37,7 +37,7 @@ const loading = ref(false)
 const totalElements = ref(0)
 const totalPages = ref(0)
 const page = ref(0)
-const size = ref(5) // Khớp 5 dòng như trong ảnh mẫu
+const size = ref(10)
 
 const fKeyword = ref('')
 const fVaiTro = ref('')

@@ -11,6 +11,9 @@ export const createInvoice = (data) =>
 export const updateInvoice = (id, data) =>
   http.put(`/hoa-don/${id}`, data).then((r) => r.data)
 
+export const updateMyOrderAddress = (id, diaChiNhanHang) =>
+  http.put(`/hoa-don/cua-toi/${id}/dia-chi`, { diaChiNhanHang }).then((r) => r.data)
+
 export const deleteInvoice = (id) =>
   http.delete(`/hoa-don/${id}`).then((r) => r.data)
 

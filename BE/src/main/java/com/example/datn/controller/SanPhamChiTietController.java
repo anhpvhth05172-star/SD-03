@@ -11,6 +11,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/san-pham-chi-tiet")
@@ -70,6 +71,13 @@ public class SanPhamChiTietController {
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         sanPhamChiTietService.delete(id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/ai-visual-search")
+    public ResponseEntity<Map<String, Object>> aiVisualSearch(@RequestBody Map<String, String> body) {
+        String imageBase64 = body != null ? body.get("imageBase64") : null;
+        String mimeType = body != null ? body.get("mimeType") : "image/jpeg";
+        return ResponseEntity.ok(sanPhamChiTietService.aiVisualSearch(imageBase64, mimeType));
     }
 }
 

@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { getFreeshipConfig, updateFreeshipConfig } from '@/api/shipping'
+import CurrencyInput from '@/components/CurrencyInput.vue'
 import { formatVnd } from '@/utils/format'
 import { notifyError, notifySuccess } from '@/utils/notify'
 
@@ -23,8 +24,16 @@ const loadConfig = async () => {
 }
 
 const saveConfig = async () => {
+  if (freeShipThreshold.value === '' || freeShipThreshold.value === null || freeShipThreshold.value === undefined) {
+    notifyError('Thiếu giá trị', 'Vui lòng nhập mốc miễn phí vận chuyển (nhập 0 để tắt)')
+    return
+  }
   const val = Number(freeShipThreshold.value)
-  if (!Number.isFinite(val) || val < 0) {
+  if (!Number.isFinite(val) || !Number.isInteger(val)) {
+    notifyError('Giá trị không hợp lệ', 'Mốc miễn phí vận chuyển phải là số nguyên hợp lệ')
+    return
+  }
+  if (val < 0) {
     notifyError('Giá trị không hợp lệ', 'Mốc miễn phí vận chuyển phải lớn hơn hoặc bằng 0')
     return
   }
@@ -68,15 +77,14 @@ onMounted(loadConfig)
             <label for="freeship-threshold" class="form-label fw-semibold">
               Mốc đơn hàng miễn phí vận chuyển (VNĐ)
             </label>
-            <input
-              id="freeship-threshold"
-              v-model.number="freeShipThreshold"
-              type="number"
-              min="0"
-              max="1000000000"
-              step="10000"
-              class="form-control"
-              placeholder="Ví dụ: 10000000"
+            <CurrencyInput
+              v-model="freeShipThreshold"
+              input-id="freeship-threshold"
+              :allow-zero="true"
+              :empty-value="''"
+              :reject-decimal="true"
+              align="left"
+              placeholder="Ví dụ: 10.000.000"
             />
             <div class="form-text mt-2">
               <span v-if="freeShipThreshold > 0">
