@@ -56,7 +56,7 @@ const props = defineProps({
   },
   align: {
     type: String,
-    default: 'right' // 'left' hoặc 'right'
+    default: 'left' // 'left' hoặc 'right'
   },
   disabled: {
     type: Boolean,

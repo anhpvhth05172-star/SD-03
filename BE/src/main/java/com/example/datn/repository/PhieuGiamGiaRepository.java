@@ -37,14 +37,8 @@ public interface PhieuGiamGiaRepository extends JpaRepository<PhieuGiamGia, Long
           AND (:trangThai = ''
                OR (:trangThai = 'inactive' AND p.trangThai = false)
                OR (:trangThai = 'expired'  AND p.trangThai = true AND p.ngayKetThuc < :now)
-               OR (:trangThai = 'exhausted' AND p.trangThai = true
-                   AND (p.ngayKetThuc IS NULL OR p.ngayKetThuc >= :now)
-                   AND p.soLuong IS NOT NULL AND COALESCE(p.soLuongDaSuDung, 0) >= p.soLuong)
-               OR (:trangThai = 'upcoming' AND p.trangThai = true
-                   AND (p.soLuong IS NULL OR COALESCE(p.soLuongDaSuDung, 0) < p.soLuong)
-                   AND p.ngayBatDau > :now)
+               OR (:trangThai = 'upcoming' AND p.trangThai = true AND p.ngayBatDau > :now)
                OR (:trangThai = 'active'   AND p.trangThai = true
-                   AND (p.soLuong IS NULL OR COALESCE(p.soLuongDaSuDung, 0) < p.soLuong)
                    AND p.ngayBatDau <= :now AND p.ngayKetThuc >= :now))
           AND p.ngayBatDau >= :tuNgay
           AND p.ngayKetThuc < :denNgay

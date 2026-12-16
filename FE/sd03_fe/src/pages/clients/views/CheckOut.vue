@@ -8,7 +8,7 @@ import http from "@/api/http";
 import { createInvoice } from "@/api/invoice";
 import { listVouchers, suDungCuaToi } from "@/api/voucher";
 import { getProvinces, getWards, getServices, tinhPhi, getFreeshipConfig } from "@/api/shipping";
-import { notifyConfirm, notifySuccess, notifyWarning, notifyError, notifyVoucherChoice } from "@/utils/notify";
+import { notifyConfirm, notifySuccess, notifyWarning, notifyError } from "@/utils/notify";
 import { getUser, isKhachHangDangNhap } from "@/utils/auth";
 import { emailHopLe, chuanHoaKhoangTrang } from "@/utils/validate";
 
@@ -896,19 +896,6 @@ watch(
 const voucher = ref(null); // { code, ...rule }
 const voucherMsg = reactive({ text: "", ok: false });
 const manualRemoved = ref(false); // khách chủ động gỡ mã -> không tự áp lại
-const voucherSectionRef = ref(null);
-const vouchersLoaded = ref(false);
-let hasInitializedCheckoutVoucher = false;
-let lastVoucherNoticeKey = "";
-
-function setVoucherNotice(key, text, ok = false) {
-  if (key && lastVoucherNoticeKey === key && voucherMsg.text === text) return;
-  lastVoucherNoticeKey = key || "";
-  voucherMsg.text = text;
-  voucherMsg.ok = ok;
-}
-
-const isVoucherLiveForCustomer = (detail) => !checkVoucher(detail, true);
 
 // Tổng trước giảm = tiền hàng + phí vận chuyển (khớp cách tính của back-end)
 const freeShipThreshold = ref(10000000);
@@ -924,7 +911,7 @@ const voucherIsAvailable = (v) => {
     && (!end || now <= end);
 };
 const voucherSuggestion = computed(() => availableVouchers.value
-  .filter((v) => isVoucherLiveForCustomer(v) && Number(v.hoaDonToiThieu || 0) > cartTotal.value)
+  .filter((v) => !checkVoucher(v, true) && Number(v.hoaDonToiThieu || 0) > cartTotal.value)
   .sort((a, b) => Number(a.hoaDonToiThieu) - Number(b.hoaDonToiThieu))[0] || null);
 
 function formatVoucherValue(v) {
@@ -941,28 +928,45 @@ async function applyVoucher() {
   const selected = availableVouchers.value.find((v) => String(v.id) === String(selectedVoucherId.value));
   const code = String(voucherCode.value || VF.code(selected) || "").trim().toUpperCase();
   if (!code) {
-    setVoucherNotice("empty-code", "Vui lòng chọn voucher.", false);
+    voucherMsg.text = "Vui lòng chọn voucher.";
+    voucherMsg.ok = false;
     return;
   }
   applying.value = true;
   const r = await fetchVoucher(code);
   applying.value = false;
   if (!r.ok) {
-    setVoucherNotice(`apply-err:${code}:${r.message}`, r.message, false);
+    voucher.value = null;
+    voucherMsg.text = r.message;
+    voucherMsg.ok = false;
+    const bestOpt = bestVoucher.value;
+    if (bestOpt && bestOpt.eligible && bestOpt.discount > 0 && String(bestOpt.v.code).toUpperCase() !== code) {
+      const applyBest = await notifyConfirm(
+        "Mã giảm giá không khả dụng!",
+        `${r.message}. Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+        "Áp dụng mã tốt nhất",
+        "Không dùng mã"
+      );
+      if (applyBest) {
+        voucher.value = bestOpt.v;
+        selectedVoucherId.value = VF.id(bestOpt.raw);
+        sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+        voucherMsg.text = `Đã áp dụng mã tốt nhất "${bestOpt.v.code}".`;
+        voucherMsg.ok = true;
+      }
+    }
     return;
   }
   manualRemoved.value = false;
   voucher.value = r.voucher;
-  selectedVoucherId.value = String(r.voucher.id);
-  voucherCode.value = "";
   sessionStorage.setItem("ps_selected_voucher_code", r.voucher.code);
-  setVoucherNotice(`apply-ok:${r.voucher.code}`, "Áp dụng mã thành công!", true);
+  voucherMsg.text = "Áp dụng mã thành công!";
+  voucherMsg.ok = true;
 }
 function removeVoucher() {
   voucher.value = null;
   selectedVoucherId.value = "";
   voucherMsg.text = "";
-  lastVoucherNoticeKey = "";
 }
 // Khách bấm gỡ mã
 function onRemoveClick() {
@@ -970,6 +974,31 @@ function onRemoveClick() {
   sessionStorage.removeItem("ps_selected_voucher_code");
   removeVoucher();
 }
+// Giỏ thay đổi làm không còn đủ điều kiện -> tự động tìm mã tốt nhất
+watch(cartTotal, () => {
+  if (voucher.value && cartTotal.value < (voucher.value.min || 0)) {
+    const oldCode = voucher.value.code;
+    removeVoucher();
+
+    // Tự động tìm voucher tốt nhất còn đủ điều kiện
+    const eligible = availableVouchers.value
+      .filter((v) => !checkVoucher(v))
+      .map((v) => ({ v, d: calcDiscount(toVoucher(v), cartTotal.value) }))
+      .filter((x) => x.d > 0)
+      .sort((a, b) => b.d - a.d);
+
+    if (eligible.length > 0) {
+      const best = eligible[0].v;
+      voucher.value = toVoucher(best);
+      selectedVoucherId.value = VF.id(best);
+      voucherMsg.text = `Mã "${oldCode}" không đủ điều kiện, đã tự động chuyển sang mã tốt nhất "${VF.code(best)}".`;
+      voucherMsg.ok = true;
+    } else {
+      voucherMsg.text = `Mã "${oldCode}" đã được gỡ vì đơn hàng không đủ điều kiện tối thiểu.`;
+      voucherMsg.ok = false;
+    }
+  }
+});
 
 /* ---------- Danh sách phiếu gợi ý theo giá trị đơn hàng ---------- */
 const allVouchers = ref([]); // voucher công khai đang còn hiệu lực
@@ -986,10 +1015,9 @@ async function loadVouchers() {
     const usageList = usageRes.status === "fulfilled" && Array.isArray(usageRes.value) ? usageRes.value : [];
     const map = {};
     for (const u of usageList) {
-      const vid = u?.idPhieuGiamGia ?? u?.id;
-      if (vid != null) {
-        map[vid] = {
-          daSuDung: Number(u.soLanDaDung ?? u.daSuDung ?? 0),
+      if (u && u.id != null) {
+        map[u.id] = {
+          daSuDung: Number(u.daSuDung || 0),
           gioiHanMoiTaiKhoan: Number(u.gioiHanMoiTaiKhoan || 1),
         };
       }
@@ -1002,16 +1030,24 @@ async function loadVouchers() {
     availableVouchers.value = [];
     allVouchers.value = [];
   } finally {
-    vouchersLoaded.value = true;
     loadingVouchers.value = false;
   }
 }
 
-// Danh sách phiếu còn hiệu lực kèm kiểm tra điều kiện áp dụng (ẩn phiếu hết hiệu lực/hết lượt)
+// Danh sách tất cả phiếu giảm giá kèm kiểm tra cái nào dùng được / không dùng được
 const voucherOptions = computed(() => {
   const total = cartTotal.value;
+  const cid = customer.value?.id ? Number(customer.value.id) : null;
   const list = allVouchers.value
-    .filter((d) => isVoucherLiveForCustomer(d))
+    .filter((d) => {
+      // Với phiếu cá nhân, chỉ hiển thị nếu được cấp cho khách hàng hiện tại
+      if (isPersonal(VF.scope(d))) {
+        if (!cid) return false;
+        const assigned = VF.customerIds(d).includes(cid) || VF.usedCustomerIds(d).includes(cid);
+        if (!assigned) return false;
+      }
+      return true;
+    })
     .map((d) => {
       const v = toVoucher(d);
       const reason = checkVoucher(d, false);
@@ -1031,7 +1067,7 @@ const voucherOptions = computed(() => {
         best: false,
       };
     });
-  // Phiếu dùng được lên trước (giảm nhiều nhất lên đầu), phiếu chưa đủ điều kiện xuống dưới
+  // Phiếu dùng được lên trước (giảm nhiều nhất lên đầu), phiếu không dùng được xuống dưới
   list.sort(
     (x, y) =>
       Number(y.eligible) - Number(x.eligible) ||
@@ -1045,63 +1081,63 @@ const voucherOptions = computed(() => {
 
 const usableVoucherCount = computed(() => voucherOptions.value.filter((o) => o.eligible).length);
 const bestVoucher = computed(() => voucherOptions.value.find((o) => o.best && o.eligible) || null);
-const betterVoucherSuggestion = computed(() => {
-  const best = bestVoucher.value;
-  if (!best || !best.eligible || best.discount <= 0) return null;
-  if (voucher.value && voucher.value.id === best.v.id) return null;
-  if (best.discount <= discount.value) return null;
-  return {
-    ...best,
-    extraSave: best.discount - discount.value,
-  };
-});
 
-// Không ép tự động áp dụng phiếu và không tự đổi phiếu khách đã chọn
-watch([allVouchers, cartTotal, customer, myVoucherUsage, vouchersLoaded], ([list]) => {
-  if (!vouchersLoaded.value) return;
-
-  if (!hasInitializedCheckoutVoucher) {
-    hasInitializedCheckoutVoucher = true;
-    const savedCode = sessionStorage.getItem("ps_selected_voucher_code");
-    if (savedCode && !manualRemoved.value) {
-      const found = list.find((v) => String(VF.code(v)).toUpperCase() === savedCode.toUpperCase());
-      if (found && !checkVoucher(found, false) && calcDiscount(toVoucher(found), cartTotal.value) > 0) {
-        const v = toVoucher(found);
-        voucher.value = v;
-        selectedVoucherId.value = String(v.id);
-        setVoucherNotice(`restored:${v.code}`, `Đang áp dụng mã: ${v.code}.`, true);
-        return;
-      }
-      sessionStorage.removeItem("ps_selected_voucher_code");
+// Tự động áp dụng duy nhất voucher tốt nhất VÀ dùng được; nếu không dùng được thì tuyệt đối không tự áp dụng.
+watch([bestVoucher, cartTotal, customer, myVoucherUsage], ([best]) => {
+  if (voucher.value) {
+    const raw = allVouchers.value.find((x) => VF.id(x) === voucher.value.id);
+    const err = raw ? checkVoucher(raw, false) : "Mã giảm giá không còn khả dụng.";
+    if (err || calcDiscount(voucher.value, cartTotal.value) <= 0) {
+      voucher.value = null;
+      selectedVoucherId.value = "";
     }
-    return;
   }
+  if (manualRemoved.value) return;
 
-  if (!voucher.value) return;
-
-  const curCode = String(voucher.value.code || "").toUpperCase();
-  const raw = list.find(
-    (x) => VF.id(x) === voucher.value.id || String(VF.code(x)).toUpperCase() === curCode,
-  );
-  if (raw) {
-    const err = checkVoucher(raw, false);
-    const normalized = toVoucher(raw);
-    if (!err && calcDiscount(normalized, cartTotal.value) > 0) {
-      voucher.value = normalized;
-      selectedVoucherId.value = String(normalized.id);
+  // Nếu khách hàng đã chọn mã từ giỏ hàng hoặc phiên trước (sessionStorage)
+  const savedCode = sessionStorage.getItem("ps_selected_voucher_code");
+  if (savedCode && !manualRemoved.value) {
+    const found = allVouchers.value.find((v) => String(VF.code(v)).toUpperCase() === savedCode.toUpperCase());
+    if (found && !checkVoucher(found, false) && calcDiscount(toVoucher(found), cartTotal.value) > 0) {
+      const v = toVoucher(found);
+      voucher.value = v;
+      selectedVoucherId.value = String(v.id);
+      voucherMsg.text = `Đang áp dụng mã: ${v.code}.`;
+      voucherMsg.ok = true;
       return;
     }
-    removeVoucher();
-    sessionStorage.removeItem("ps_selected_voucher_code");
-    const reason = err || "Mã giảm giá không còn khả dụng.";
-    setVoucherNotice(`dropped:${curCode}:${reason}`, `Mã "${curCode}" đã được gỡ: ${reason}`, false);
-    return;
   }
 
-  removeVoucher();
-  sessionStorage.removeItem("ps_selected_voucher_code");
-  setVoucherNotice(`dropped:${curCode}:expired`, `Mã "${curCode}" đã hết hiệu lực và được gỡ.`, false);
+  const current = voucher.value;
+  const next = best && best.eligible ? best.v : null;
+  if (current?.id === next?.id) return;
+  voucher.value = next;
+  if (next) {
+    voucherCode.value = "";
+    selectedVoucherId.value = String(next.id);
+    voucherMsg.text = `Tự động áp dụng mã tốt nhất dùng được: ${next.code}.`;
+    voucherMsg.ok = true;
+  } else {
+    selectedVoucherId.value = "";
+    if (current) {
+      voucherMsg.text = "Không có mã giảm giá nào dùng được cho đơn hàng này.";
+      voucherMsg.ok = false;
+    } else {
+      voucherMsg.text = "";
+    }
+  }
 }, { immediate: true });
+
+// Voucher đang áp dụng mà bị hết lượt (sau khi tải lại danh sách) -> gỡ
+watch(allVouchers, () => {
+  if (!voucher.value) return;
+  const d = allVouchers.value.find((x) => VF.id(x) === voucher.value.id);
+  if (d && isExhausted(d)) {
+    removeVoucher();
+    voucherMsg.text = "Mã giảm giá đã hết lượt sử dụng nên đã được gỡ.";
+    voucherMsg.ok = false;
+  }
+});
 
 const voucherLabel = (v) =>
   v.type === "percent"
@@ -1120,7 +1156,8 @@ function toggleVoucher(o) {
   voucherCode.value = "";
   selectedVoucherId.value = String(o.v.id);
   sessionStorage.setItem("ps_selected_voucher_code", o.v.code);
-  setVoucherNotice(`toggle:${o.v.code}`, "Áp dụng mã thành công!", true);
+  voucherMsg.text = "Áp dụng mã thành công!";
+  voucherMsg.ok = true;
 }
 
 /* ---------- Đặt hàng: lưu vào hóa đơn (POST /api/hoa-don) ---------- */
@@ -1199,16 +1236,8 @@ async function clearCart() {
   }
 }
 
-function focusVoucherSection() {
-  nextTick(() => {
-    voucherSectionRef.value?.scrollIntoView({ behavior: "smooth", block: "center" });
-  });
-}
-
-async function verifyAndHandleVoucherBeforeCheckout(options = {}) {
-  if (options?.skipVoucherPrompt || !voucher.value) {
-    return { proceed: true, confirmed: false };
-  }
+async function verifyAndHandleVoucherBeforeCheckout() {
+  if (!voucher.value) return true;
 
   try {
     await loadVouchers();
@@ -1216,120 +1245,88 @@ async function verifyAndHandleVoucherBeforeCheckout(options = {}) {
     /* ignore load err */
   }
 
-  if (!voucher.value) {
-    return { proceed: true, confirmed: false };
-  }
-
   const currentCode = String(voucher.value.code || "").toUpperCase();
   const freshRaw = allVouchers.value.find(
     (v) => String(VF.code(v)).toUpperCase() === currentCode || VF.id(v) === voucher.value.id,
   );
 
-  let isInvalid = false;
-  let isChanged = false;
+  let isInvalidOrChanged = false;
   let reason = "";
 
   if (!freshRaw) {
-    isInvalid = true;
-    reason = `Mã giảm giá "${currentCode}" không còn hiệu lực trên hệ thống.`;
+    isInvalidOrChanged = true;
+    reason = `Mã giảm giá "${currentCode}" không còn tồn tại trên hệ thống.`;
   } else {
     const err = checkVoucher(freshRaw, false);
     if (err) {
-      isInvalid = true;
+      isInvalidOrChanged = true;
       reason = `Mã giảm giá "${currentCode}" không còn hợp lệ (${err}).`;
     } else {
       const freshV = toVoucher(freshRaw);
-      isChanged =
+      const isChanged =
         freshV.type !== voucher.value.type ||
         Number(freshV.value) !== Number(voucher.value.value) ||
         Number(freshV.max) !== Number(voucher.value.max) ||
         Number(freshV.min) !== Number(voucher.value.min);
       if (isChanged) {
-        reason = `Mã giảm giá "${currentCode}" vừa thay đổi thông tin ưu đãi.`;
+        isInvalidOrChanged = true;
+        reason = `Mã giảm giá "${currentCode}" vừa thay đổi thông tin ưu đãi hoặc điều kiện áp dụng.`;
       }
-      voucher.value = freshV;
     }
   }
 
-  if (isInvalid) {
-    const choice = await notifyVoucherChoice({
-      title: "Phiếu giảm giá hiện tại không khả dụng",
-      text: `${reason}\nBạn muốn đổi phiếu khác hay thanh toán không dùng phiếu?`,
-      iconType: "warning",
-      keepLabel: "",
-      changeLabel: "Đổi phiếu khác",
-      withoutLabel: "Thanh toán không dùng phiếu",
-    });
-    if (choice === "without") {
-      onRemoveClick();
-      return { proceed: true, confirmed: true };
+  if (isInvalidOrChanged) {
+    const bestOpt = bestVoucher.value;
+    if (
+      bestOpt &&
+      bestOpt.eligible &&
+      bestOpt.discount > 0 &&
+      String(bestOpt.v.code).toUpperCase() !== currentCode
+    ) {
+      const applyBest = await notifyConfirm(
+        "Mã giảm giá đã thay đổi!",
+        `${reason} Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+        "Áp dụng mã tốt nhất",
+        "Không dùng mã",
+      );
+      if (applyBest) {
+        voucher.value = bestOpt.v;
+        selectedVoucherId.value = VF.id(bestOpt.raw);
+        sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+        voucherMsg.text = `Đã tự động chuyển sang mã tốt nhất "${bestOpt.v.code}".`;
+        voucherMsg.ok = true;
+      } else {
+        voucher.value = null;
+        selectedVoucherId.value = "";
+        manualRemoved.value = true;
+        sessionStorage.removeItem("ps_selected_voucher_code");
+        voucherMsg.text = "Đã hủy áp dụng mã giảm giá.";
+        voucherMsg.ok = false;
+      }
+      return true;
+    } else {
+      const proceedWithout = await notifyConfirm(
+        "Mã giảm giá không khả dụng!",
+        `${reason} Bạn có muốn tiếp tục đặt hàng mà không dùng mã giảm giá không?`,
+        "Tiếp tục đặt hàng",
+        "Kiểm tra lại",
+      );
+      if (proceedWithout) {
+        voucher.value = null;
+        selectedVoucherId.value = "";
+        manualRemoved.value = true;
+        sessionStorage.removeItem("ps_selected_voucher_code");
+        voucherMsg.text = "";
+        return true;
+      }
+      return false;
     }
-    removeVoucher();
-    sessionStorage.removeItem("ps_selected_voucher_code");
-    setVoucherNotice(`invalid:${currentCode}:${reason}`, reason, false);
-    if (choice === "change") {
-      focusVoucherSection();
-    }
-    return { proceed: false, confirmed: false };
   }
 
-  const curDisc = calcDiscount(voucher.value, cartTotal.value);
-  let promptText = isChanged
-    ? `${reason} Hiện giảm ${money(curDisc)} — Tổng thanh toán ${money(finalTotal.value)}.`
-    : `Đang áp dụng phiếu "${currentCode}" (giảm ${money(curDisc)}) — Tổng thanh toán ${money(finalTotal.value)}.`;
-
-  if (betterVoucherSuggestion.value) {
-    promptText += `\nGợi ý: Có phiếu "${betterVoucherSuggestion.value.v.code}" giảm ${money(betterVoucherSuggestion.value.discount)} (tiết kiệm thêm ${money(betterVoucherSuggestion.value.extraSave)}).`;
-  }
-
-  const choice = await notifyVoucherChoice({
-    title: "Xác nhận phiếu giảm giá trước thanh toán",
-    text: promptText,
-    iconType: isChanged ? "warning" : "info",
-    keepLabel: `Giữ phiếu hiện tại (${currentCode})`,
-    changeLabel: "Đổi phiếu khác",
-    withoutLabel: "Thanh toán không dùng phiếu",
-  });
-
-  if (choice === "keep") {
-    return { proceed: true, confirmed: true };
-  }
-  if (choice === "change") {
-    focusVoucherSection();
-    return { proceed: false, confirmed: false };
-  }
-  if (choice === "without") {
-    onRemoveClick();
-    return { proceed: true, confirmed: true };
-  }
-  return { proceed: false, confirmed: false };
+  return true;
 }
 
-async function handleCheckoutVoucherRejection(rawMsg, options = {}) {
-  await loadVouchers();
-  const choice = await notifyVoucherChoice({
-    title: "Phiếu giảm giá không thể áp dụng",
-    text: `${rawMsg}\nBạn muốn đổi phiếu khác hay thanh toán không dùng phiếu?`,
-    iconType: "warning",
-    keepLabel: "",
-    changeLabel: "Đổi phiếu khác",
-    withoutLabel: "Thanh toán không dùng phiếu",
-  });
-  if (choice === "without" && !options?.retriedWithoutVoucher) {
-    onRemoveClick();
-    await submit({ skipVoucherPrompt: true, retriedWithoutVoucher: true });
-    return true;
-  }
-  removeVoucher();
-  sessionStorage.removeItem("ps_selected_voucher_code");
-  setVoucherNotice(`rejected:${rawMsg}`, rawMsg, false);
-  if (choice === "change") {
-    focusVoucherSection();
-  }
-  return false;
-}
-
-async function submit(options = {}) {
+async function submit() {
   submitError.value = "";
   errors.name = "";
   errors.phone = "";
@@ -1433,8 +1430,8 @@ async function submit(options = {}) {
     return;
   }
 
-  const voucherCheck = await verifyAndHandleVoucherBeforeCheckout(options);
-  if (!voucherCheck.proceed) return;
+  const voucherOk = await verifyAndHandleVoucherBeforeCheckout();
+  if (!voucherOk) return;
 
   if (!toProvinceId.value) toProvinceId.value = Number(selectedProvince.value?.id) || null;
 
@@ -1473,8 +1470,42 @@ async function submit(options = {}) {
       const errMsg = String(e.message || "").toLowerCase();
       if ((errMsg.includes("giảm giá") || errMsg.includes("voucher") || errMsg.includes("phiếu giảm")) && voucher.value) {
         submitting.value = false;
-        const retried = await handleCheckoutVoucherRejection(e.message, options);
-        if (retried) return;
+        await loadVouchers();
+        const bestOpt = bestVoucher.value;
+        if (bestOpt && bestOpt.eligible && bestOpt.discount > 0 && String(bestOpt.v.code).toUpperCase() !== String(voucher.value.code).toUpperCase()) {
+          const applyBest = await notifyConfirm(
+            "Mã giảm giá đã thay đổi!",
+            `Mã giảm giá bạn chọn không thể áp dụng (${e.message}). Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+            "Áp dụng mã tốt nhất",
+            "Không dùng mã",
+          );
+          if (applyBest) {
+            voucher.value = bestOpt.v;
+            selectedVoucherId.value = VF.id(bestOpt.raw);
+            sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+            return submit();
+          } else {
+            voucher.value = null;
+            selectedVoucherId.value = "";
+            manualRemoved.value = true;
+            sessionStorage.removeItem("ps_selected_voucher_code");
+            return submit();
+          }
+        } else {
+          const proceedWithout = await notifyConfirm(
+            "Mã giảm giá không khả dụng!",
+            `Mã giảm giá bạn chọn không thể áp dụng (${e.message}). Bạn có muốn tiếp tục đặt hàng mà không dùng mã giảm giá không?`,
+            "Tiếp tục đặt hàng",
+            "Hủy",
+          );
+          if (proceedWithout) {
+            voucher.value = null;
+            selectedVoucherId.value = "";
+            manualRemoved.value = true;
+            sessionStorage.removeItem("ps_selected_voucher_code");
+            return submit();
+          }
+        }
       }
       submitError.value =
         e.message === "Failed to fetch"
@@ -1487,14 +1518,12 @@ async function submit(options = {}) {
 
   // ====== COD / Bank: flow bình thường ======
   try {
-    if (!voucherCheck.confirmed) {
-      const confirmed = await notifyConfirm(
-        "Xác nhận đặt hàng",
-        `Xác nhận đơn hàng với tổng thanh toán ${money(finalTotal.value)}?`,
-        "Xác nhận đặt hàng",
-      );
-      if (!confirmed) return;
-    }
+    const confirmed = await notifyConfirm(
+      "Xác nhận đặt hàng",
+      `Xác nhận đơn hàng với tổng thanh toán ${money(finalTotal.value)}?`,
+      "Xác nhận đặt hàng",
+    );
+    if (!confirmed) return;
     const payload = buildHoaDonRequest();
     console.log("[Checkout] payload gửi hóa đơn:", payload);
     const hd = await createInvoice(payload); // HoaDonDTO
@@ -1533,9 +1562,42 @@ async function submit(options = {}) {
     const rawMsg = e.response?.data?.message || e.message || "";
     const errMsg = String(rawMsg).toLowerCase();
     if ((errMsg.includes("giảm giá") || errMsg.includes("voucher") || errMsg.includes("phiếu giảm")) && voucher.value) {
-      submitting.value = false;
-      const retried = await handleCheckoutVoucherRejection(rawMsg, options);
-      if (retried) return;
+      await loadVouchers();
+      const bestOpt = bestVoucher.value;
+      if (bestOpt && bestOpt.eligible && bestOpt.discount > 0 && String(bestOpt.v.code).toUpperCase() !== String(voucher.value.code).toUpperCase()) {
+        const applyBest = await notifyConfirm(
+          "Mã giảm giá đã thay đổi!",
+          `Mã giảm giá bạn chọn không thể áp dụng (${rawMsg}). Bạn có muốn dùng mã giảm giá tốt nhất "${bestOpt.v.code}" (${formatVoucherValue(bestOpt.raw)} - Giảm ${money(bestOpt.discount)}) không?`,
+          "Áp dụng mã tốt nhất",
+          "Không dùng mã",
+        );
+        if (applyBest) {
+          voucher.value = bestOpt.v;
+          selectedVoucherId.value = VF.id(bestOpt.raw);
+          sessionStorage.setItem("ps_selected_voucher_code", bestOpt.v.code);
+          return submit();
+        } else {
+          voucher.value = null;
+          selectedVoucherId.value = "";
+          manualRemoved.value = true;
+          sessionStorage.removeItem("ps_selected_voucher_code");
+          return submit();
+        }
+      } else {
+        const proceedWithout = await notifyConfirm(
+          "Mã giảm giá không khả dụng!",
+          `Mã giảm giá bạn chọn không thể áp dụng (${rawMsg}). Bạn có muốn tiếp tục đặt hàng mà không dùng mã giảm giá không?`,
+          "Tiếp tục đặt hàng",
+          "Hủy",
+        );
+        if (proceedWithout) {
+          voucher.value = null;
+          selectedVoucherId.value = "";
+          manualRemoved.value = true;
+          sessionStorage.removeItem("ps_selected_voucher_code");
+          return submit();
+        }
+      }
     }
     submitError.value = e.response?.data?.message
       || (e.message === "Network Error" ? "Không kết nối được máy chủ, vui lòng thử lại." : e.message);
@@ -1562,6 +1624,7 @@ const qrModalMode = ref('vietqr'); // 'vietqr' | 'momo'
 const qrModalData = ref({
   orderId: null,
   maHoaDon: '',
+  transferContent: '',
   amount: 0,
   qrUrl: '',
   paymentUrl: '',
@@ -1570,9 +1633,9 @@ const qrModalData = ref({
   bankName: 'MB Bank (Ngân hàng Quân Đội)'
 });
 
-async function buildMomoQrDataUrl(maHoaDon, amount) {
+async function buildMomoQrDataUrl(transferContent, amount) {
   const amt = Math.max(0, Math.round(Number(amount || 0)));
-  const payload = `2|99|0922010408|POLYSHOES STORE||0|0|${amt}|${maHoaDon || 'POLYSHOES'}|transfer_myqr`;
+  const payload = `2|99|0922010408|POLYSHOES STORE||0|0|${amt}|${transferContent || 'POLYSHOES'}|transfer_myqr`;
   try {
     return await QRCode.toDataURL(payload, {
       width: 220,
@@ -1726,13 +1789,18 @@ const startQrPaymentPolling = () => {
 
 const openQrModal = async (payData, mode = 'vietqr') => {
   qrModalMode.value = mode === 'momo' ? 'momo' : 'vietqr';
-  const fallbackVietQr = `https://img.vietqr.io/image/MB-0922010408-compact2.png?amount=${Math.round(Number(payData.amount || 0))}&addInfo=${encodeURIComponent(payData.maHoaDon || '')}&accountName=${encodeURIComponent('POLYSHOES STORE')}`;
+  const customerName = String(f.name || customer.value?.tenKhachHang || 'Khách hàng').trim().replace(/\s+/g, ' ');
+  const transferContent = String(
+    payData.transferContent || `${customerName} trả tiền hóa đơn ${payData.maHoaDon || ''}`
+  ).trim();
+  const fallbackVietQr = `https://img.vietqr.io/image/MB-0922010408-compact2.png?amount=${Math.round(Number(payData.amount || 0))}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent('POLYSHOES STORE')}`;
   const qrUrl = qrModalMode.value === 'momo'
-    ? ((await buildMomoQrDataUrl(payData.maHoaDon, payData.amount)) || payData.qrUrl || fallbackVietQr)
+    ? ((await buildMomoQrDataUrl(transferContent, payData.amount)) || payData.qrUrl || fallbackVietQr)
     : (payData.qrUrl || fallbackVietQr);
   qrModalData.value = {
     orderId: payData.orderId,
     maHoaDon: payData.maHoaDon,
+    transferContent,
     amount: payData.amount,
     qrUrl,
     paymentUrl: payData.paymentUrl || '',
@@ -2115,7 +2183,7 @@ const confirmQrPayment = async () => {
           </section>
 
           <!-- Mã giảm giá -->
-          <section ref="voucherSectionRef" class="co-card mb-3">
+          <section class="co-card mb-3">
             <h6 class="co-title mb-3">
               <span class="co-title-ico"><i class="bi bi-ticket-perforated-fill"></i></span>Mã giảm giá
             </h6>
@@ -2153,35 +2221,6 @@ const confirmQrPayment = async () => {
                   </button>
                 </div>
               </div>
-            </div>
-
-            <div
-              v-if="betterVoucherSuggestion"
-              class="d-flex align-items-center justify-content-between gap-2 p-2 rounded-3 border border-success-subtle bg-success-subtle mt-2"
-            >
-              <div class="small">
-                <div class="fw-semibold text-success">
-                  <i class="bi bi-stars me-1"></i>
-                  {{
-                    voucher
-                      ? `Có phiếu "${betterVoucherSuggestion.v.code}" tiết kiệm hơn`
-                      : `Gợi ý phiếu tốt nhất: "${betterVoucherSuggestion.v.code}"`
-                  }}
-                </div>
-                <div class="text-dark">
-                  Giảm {{ money(betterVoucherSuggestion.discount) }}
-                  <template v-if="voucher && betterVoucherSuggestion.extraSave > 0">
-                    (tiết kiệm thêm {{ money(betterVoucherSuggestion.extraSave) }})
-                  </template>
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-sm btn-success text-nowrap flex-shrink-0"
-                @click="toggleVoucher(betterVoucherSuggestion)"
-              >
-                Chọn phiếu này
-              </button>
             </div>
 
             <div v-if="voucherMsg.text" class="small mt-2" :class="voucherMsg.ok ? 'text-success' : 'text-danger'">
@@ -2377,11 +2416,11 @@ const confirmQrPayment = async () => {
                   <div class="qr-detail-row">
                     <span class="detail-label">Nội dung CK:</span>
                     <div class="detail-value-copy">
-                      <span class="badge bg-danger-subtle text-danger fw-bold font-monospace fs-6 px-2 py-1">
-                        {{ qrModalData.maHoaDon }}
+                      <span class="badge bg-danger-subtle text-danger fw-bold font-monospace fs-6 px-2 py-1 text-wrap text-break text-start">
+                        {{ qrModalData.transferContent || qrModalData.maHoaDon }}
                       </span>
-                      <button type="button" class="btn-copy-mini"
-                        @click="copyText(qrModalData.maHoaDon, 'Nội dung chuyển khoản')">
+                      <button type="button" class="btn-copy-mini flex-shrink-0"
+                        @click="copyText(qrModalData.transferContent || qrModalData.maHoaDon, 'Nội dung chuyển khoản')">
                         Sao chép
                       </button>
                     </div>

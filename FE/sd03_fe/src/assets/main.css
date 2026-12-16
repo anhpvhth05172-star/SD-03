@@ -450,9 +450,9 @@ textarea {
   color: var(--status-inactive-text);
 }
 
-/* Căn phải tất cả các ô nhập số (trừ mã OTP và ô stepper +/-) */
-input[type="number"]:not(.step-input),
+/* Căn trái tất cả các ô nhập số (trừ mã OTP và ô stepper +/-) */
+input[type="number"]:not(.step-input):not(.qty-input-cart):not(.qty-input),
 input[inputmode="numeric"]:not(.otp-input),
 input[inputmode="decimal"] {
-  text-align: right;
+  text-align: left;
 }

@@ -216,9 +216,7 @@ const loadVouchers = async () => {
   loadingVouchers.value = true
   try {
     const res = await http.get('/phieu-giam-gia/cua-toi')
-    const raw = Array.isArray(res.data) ? res.data : []
-    const now = new Date()
-    vouchers.value = raw.filter((v) => !v?.ngayKetThuc || new Date(v.ngayKetThuc) >= now)
+    vouchers.value = Array.isArray(res.data) ? res.data : []
   } catch (e) {
     console.error('Không tải được phiếu giảm giá:', e)
   } finally {

@@ -20,5 +20,6 @@ public class VNPayPaymentResponse {
     private String maHoaDon;
     private BigDecimal amount;
     private String qrUrl;
+    private String transferContent;
 }
 

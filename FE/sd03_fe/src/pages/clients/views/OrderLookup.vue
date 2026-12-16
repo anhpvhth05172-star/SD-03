@@ -934,9 +934,13 @@ async function proceedRetryPayment() {
 
     const amount = Number(data?.amount ?? order.total ?? 0);
     const maHoaDon = data?.maHoaDon || order.code;
+    const customerName = String(order.name || "Khách hàng").trim().replace(/\s+/g, " ");
+    const transferContent = String(
+      data?.transferContent || `${customerName} trả tiền hóa đơn ${maHoaDon || ""}`,
+    ).trim();
     let momoQrDataUrl = "";
     if (retryMethod.value === "momo") {
-      const payload = `2|99|0922010408|POLYSHOES STORE||0|0|${Math.max(0, Math.round(amount))}|${maHoaDon || "POLYSHOES"}|transfer_myqr`;
+      const payload = `2|99|0922010408|POLYSHOES STORE||0|0|${Math.max(0, Math.round(amount))}|${transferContent || maHoaDon || "POLYSHOES"}|transfer_myqr`;
       try {
         momoQrDataUrl = await QRCode.toDataURL(payload, {
           width: 240,
@@ -951,6 +955,7 @@ async function proceedRetryPayment() {
     retryQrData.value = {
       orderId: data?.orderId || order.id,
       maHoaDon,
+      transferContent,
       amount,
       qrUrl: data?.qrUrl || "",
       momoQrDataUrl,
@@ -1901,7 +1906,7 @@ async function confirmRetryQrPayment() {
               </div>
               <div class="ol-retry-info-row">
                 <span>Nội dung CK</span>
-                <strong class="ol-retry-memo">{{ retryQrData?.maHoaDon || retryModalOrder.code }}</strong>
+                <strong class="ol-retry-memo text-break text-end">{{ retryQrData?.transferContent || retryQrData?.maHoaDon || retryModalOrder.code }}</strong>
               </div>
               <div class="ol-retry-note small text-muted-ps mt-2">
                 <i class="bi bi-info-circle me-1"></i>

@@ -347,63 +347,6 @@ export const notifyDeleteConfirm = async (itemName = '') => {
   return notifyConfirm('Xác nhận xóa dữ liệu', text, 'Xóa ngay', 'Hủy bỏ')
 }
 
-/**
- * Hộp thoại 3 lựa chọn khi thanh toán liên quan tới phiếu giảm giá:
- * 'keep' (Giữ phiếu hiện tại) | 'change' (Đổi phiếu khác) | 'without' (Thanh toán không dùng phiếu) | 'abort'
- */
-export const notifyVoucherChoice = async ({
-  title = 'Xác nhận phiếu giảm giá trước thanh toán',
-  text = '',
-  iconType = 'info',
-  keepLabel = '',
-  changeLabel = '',
-  withoutLabel = 'Thanh toán không dùng phiếu'
-} = {}) => {
-  broadcastPopupToDisplay({ title, text, iconType: iconType || 'info', requiresChoice: true })
-  const iconHtml = MINIMAL_ICONS[iconType] || MINIMAL_ICONS.info
-  const contentHtml = `
-    ${iconHtml}
-    <div class="minimal-title">${title}</div>
-    ${text ? `<div class="minimal-desc">${formatHighlight(text)}</div>` : ''}
-  `
-
-  try {
-    const result = await Swal.fire({
-      ...NO_HIDE_ANIMATION,
-      html: contentHtml,
-      showConfirmButton: Boolean(keepLabel),
-      confirmButtonText: keepLabel || 'Giữ phiếu hiện tại',
-      showDenyButton: Boolean(changeLabel),
-      denyButtonText: changeLabel || 'Đổi phiếu khác',
-      showCancelButton: true,
-      cancelButtonText: withoutLabel,
-      showCloseButton: true,
-      allowOutsideClick: true,
-      allowEscapeKey: true,
-      customClass: {
-        popup: 'custom-swal-popup custom-swal-popup-wide',
-        container: 'custom-swal-container',
-        actions: 'custom-swal-actions custom-swal-actions-vertical',
-        confirmButton: 'custom-swal-confirm-btn',
-        denyButton: 'custom-swal-deny-btn',
-        cancelButton: 'custom-swal-cancel-btn'
-      },
-      buttonsStyling: false,
-      didClose: () => {
-        broadcastPopupToDisplay(null)
-        setTimeout(cleanupSwalResidualDom, 10)
-      }
-    })
-    if (result?.isConfirmed) return 'keep'
-    if (result?.isDenied) return 'change'
-    if (result?.dismiss === Swal.DismissReason.cancel) return 'without'
-    return 'abort'
-  } finally {
-    broadcastPopupToDisplay(null)
-    setTimeout(cleanupSwalResidualDom, 20)
-  }
-}
-
 export default {
   success: notifySuccess,
   error: notifyError,
@@ -414,6 +357,5 @@ export default {
   stockWarning: notifyStockWarning,
   confirm: notifyConfirm,
   deleteConfirm: notifyDeleteConfirm,
-  voucherChoice: notifyVoucherChoice,
   cleanup: cleanupSwalResidualDom
 }

@@ -107,12 +107,8 @@ const errors = computed(() => {
   else if (Number(form.quantity) > 100000)
     e.quantity = "Số lượng không được vượt quá 100000.";
 
-  if (!form.limitPerUser || form.limitPerUser < 1 || form.limitPerUser > 1000)
-    e.limitPerUser = "Giới hạn mỗi tài khoản phải từ 1 đến 1000.";
-  else if (!Number.isInteger(Number(form.limitPerUser)))
-    e.limitPerUser = "Giới hạn mỗi tài khoản phải là số nguyên.";
-  else if (form.quantity && Number(form.limitPerUser) > Number(form.quantity))
-    e.limitPerUser = `Giới hạn mỗi tài khoản không được vượt quá số lượng (${form.quantity}).`;
+  if (!form.limitPerUser || form.limitPerUser < 1)
+    e.limitPerUser = "Giới hạn mỗi tài khoản phải lớn hơn hoặc bằng 1.";
 
   const minOrdRaw = form.minOrder;
   const minOrdNum = minOrdRaw === "-" ? NaN : Number(minOrdRaw);
@@ -371,11 +367,6 @@ const submit = async () => {
   try {
     // ⚠️ Đổi endpoint/method (PUT hoặc POST) cho khớp backend
     await axios.put(baseAPI + "admin/phieu-giam-gia/update/" + id, data);
-    try {
-      localStorage.removeItem("voucher_initial_list_cache");
-    } catch {
-      // ignore storage failure
-    }
     await Swal.fire({
       icon: "success",
       title: "Cập nhật phiếu giảm giá thành công",

@@ -239,9 +239,6 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         db.setNgayBatDau(req.getNgayBatDau());
         db.setNgayKetThuc(req.getNgayKetThuc());
         db.setSoLuong(req.getSoLuong());
-        if (req.getGioiHanMoiTaiKhoan() != null) {
-            db.setGioiHanMoiTaiKhoan(req.getGioiHanMoiTaiKhoan());
-        }
         db.setTrangThai(trangThaiMoi);
         db.setMoTa(req.getMoTa() == null ? null : req.getMoTa().trim());
         db.setNgayCapNhat(LocalDateTime.now());
@@ -298,8 +295,7 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         if (!req.getNgayKetThuc().isAfter(now)) {
             throw bad("Ngày kết thúc phải sau thời điểm hiện tại");
         }
-        String maChuan = req.getMaPhieuGiamGia().trim().toUpperCase(Locale.ROOT);
-        if (phieuRepo.existsByMaPhieuGiamGia(maChuan)) {
+        if (phieuRepo.existsByMaPhieuGiamGia(req.getMaPhieuGiamGia().trim())) {
             throw bad("Mã phiếu đã tồn tại");
         }
 
@@ -320,7 +316,7 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         }
 
         PhieuGiamGia p = new PhieuGiamGia();
-        p.setMaPhieuGiamGia(maChuan);
+        p.setMaPhieuGiamGia(req.getMaPhieuGiamGia().trim());
         p.setTenPhieuGiamGia(chuanHoaKhoangTrang(req.getTenPhieuGiamGia()));
         p.setLoaiGiamGia(req.getLoaiGiamGia());
         p.setGiaTriGiam(req.getGiaTriGiam());
@@ -329,7 +325,6 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
         p.setNgayBatDau(req.getNgayBatDau());
         p.setNgayKetThuc(req.getNgayKetThuc());
         p.setSoLuong(req.getSoLuong());
-        p.setGioiHanMoiTaiKhoan(req.getGioiHanMoiTaiKhoan() != null ? req.getGioiHanMoiTaiKhoan() : 1);
         p.setSoLuongDaSuDung(0);
         p.setTrangThai(req.getTrangThai() == null || req.getTrangThai());
         p.setPhamVi(caNhan ? CA_NHAN : CONG_KHAI);
@@ -463,13 +458,6 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
 
         if (r.getSoLuong() == null || r.getSoLuong() < 1) throw bad("Số lượng phải từ 1 trở lên");
         if (r.getSoLuong() > 100000) throw bad("Số lượng không được vượt quá 100000");
-        if (r.getGioiHanMoiTaiKhoan() != null) {
-            if (r.getGioiHanMoiTaiKhoan() < 1) throw bad("Giới hạn mỗi tài khoản phải từ 1 trở lên");
-            if (r.getGioiHanMoiTaiKhoan() > 1000) throw bad("Giới hạn mỗi tài khoản không được vượt quá 1000");
-            if (r.getGioiHanMoiTaiKhoan() > r.getSoLuong()) {
-                throw bad("Giới hạn mỗi tài khoản không được lớn hơn tổng số lượng phiếu (" + r.getSoLuong() + ")");
-            }
-        }
 
         if (r.getNgayBatDau() == null || r.getNgayKetThuc() == null)
             throw bad("Vui lòng chọn ngày bắt đầu và ngày kết thúc");
@@ -487,29 +475,15 @@ public class PhieuGiamGiaServiceImpl implements PhieuGiamGiaService {
 
     @Transactional
     public Boolean toggleTrangThai(Long id) {
-        return capNhatTrangThai(id, null);
-    }
-
-    @Transactional
-    public Boolean capNhatTrangThai(Long id, Boolean targetStatus) {
         PhieuGiamGia phieu = phieuRepo.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Không tìm thấy phiếu giảm giá"));
 
-        boolean current = Boolean.TRUE.equals(phieu.getTrangThai());
-        boolean newStatus = targetStatus != null ? targetStatus : !current;
-        if (newStatus == current) {
-            return current;
-        }
-        if (newStatus) {
-            if (phieu.getNgayKetThuc() != null && phieu.getNgayKetThuc().isBefore(LocalDateTime.now())) {
-                throw bad("Phiếu giảm giá đã hết hạn, không thể kích hoạt lại");
-            }
-            if (phieu.getSoLuong() != null
-                    && phieu.getSoLuongDaSuDung() != null
-                    && phieu.getSoLuongDaSuDung() >= phieu.getSoLuong()) {
-                throw bad("Phiếu giảm giá đã hết lượt sử dụng, không thể kích hoạt lại");
-            }
+        Boolean newStatus = !Boolean.TRUE.equals(phieu.getTrangThai());
+        if (Boolean.TRUE.equals(newStatus)
+                && phieu.getNgayKetThuc() != null
+                && phieu.getNgayKetThuc().isBefore(LocalDateTime.now())) {
+            throw bad("Phiếu giảm giá đã hết hạn, không thể kích hoạt lại");
         }
         phieu.setTrangThai(newStatus);
         phieu.setNgayCapNhat(LocalDateTime.now());

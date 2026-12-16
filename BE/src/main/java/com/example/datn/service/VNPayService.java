@@ -80,8 +80,12 @@ public class VNPayService {
             throw new IllegalArgumentException("Số tiền thanh toán phải lớn hơn 0");
         }
 
+        String tenKhachHang = (hoaDon.getTenKhachHang() != null && !hoaDon.getTenKhachHang().isBlank())
+            ? hoaDon.getTenKhachHang()
+            : hoaDonRequest.getTenKhachHang();
+        String transferContent = buildTransferContent(tenKhachHang, hoaDon.getMaHoaDon());
         String paymentUrl = buildPaymentUrl(httpRequest, hoaDon.getMaHoaDon(), soTien);
-        String qrUrl = buildQrUrl(hoaDon.getMaHoaDon(), soTien);
+        String qrUrl = buildQrUrl(transferContent, soTien);
 
         return VNPayPaymentResponse.builder()
             .status("OK")
@@ -91,6 +95,7 @@ public class VNPayService {
             .maHoaDon(hoaDon.getMaHoaDon())
             .amount(soTien)
             .qrUrl(qrUrl)
+            .transferContent(transferContent)
             .build();
     }
 
@@ -125,8 +130,12 @@ public class VNPayService {
         hoaDon.setNgayCapNhat(LocalDateTime.now());
         hoaDonRepository.save(hoaDon);
 
+        String tenKhachHang = (hoaDon.getTenKhachHang() != null && !hoaDon.getTenKhachHang().isBlank())
+            ? hoaDon.getTenKhachHang()
+            : (hoaDon.getKhachHang() != null ? hoaDon.getKhachHang().getTenKhachHang() : null);
+        String transferContent = buildTransferContent(tenKhachHang, hoaDon.getMaHoaDon());
         String paymentUrl = buildPaymentUrl(httpRequest, hoaDon.getMaHoaDon(), soTien);
-        String qrUrl = buildQrUrl(hoaDon.getMaHoaDon(), soTien);
+        String qrUrl = buildQrUrl(transferContent, soTien);
 
         return VNPayPaymentResponse.builder()
             .status("OK")
@@ -136,14 +145,27 @@ public class VNPayService {
             .maHoaDon(hoaDon.getMaHoaDon())
             .amount(soTien)
             .qrUrl(qrUrl)
+            .transferContent(transferContent)
             .build();
     }
 
-    private String buildQrUrl(String maHoaDon, BigDecimal soTien) {
+    String buildTransferContent(String tenKhachHang, String maHoaDon) {
+        String ten = (tenKhachHang != null && !tenKhachHang.isBlank())
+            ? tenKhachHang.trim().replaceAll("\\s+", " ")
+            : "Khách hàng";
+        String ma = maHoaDon != null ? maHoaDon.trim() : "";
+        return ten + " trả tiền hóa đơn " + ma;
+    }
+
+    private String encodeQueryParam(String value) {
+        return URLEncoder.encode(value != null ? value : "", StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private String buildQrUrl(String transferContent, BigDecimal soTien) {
         return String.format("https://img.vietqr.io/image/MB-0922010408-compact2.png?amount=%.0f&addInfo=%s&accountName=%s",
             soTien.doubleValue(),
-            URLEncoder.encode(maHoaDon, StandardCharsets.UTF_8),
-            URLEncoder.encode("POLYSHOES STORE", StandardCharsets.UTF_8));
+            encodeQueryParam(transferContent),
+            encodeQueryParam("POLYSHOES STORE"));
     }
 
     @Transactional

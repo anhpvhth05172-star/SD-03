@@ -761,9 +761,9 @@ onMounted(async () => {
                   :reject-decimal="true"
                   :clearable="false"
                   :has-error="!!errors['dong' + i]"
-                  align="right"
-                  placeholder="Nhập đơn giá..."
                   custom-class="invoice-line-currency"
+                  align="left"
+                  placeholder="Nhập đơn giá..."
                 />
               </td>
               <td class="col-tt amount text-end">
@@ -1191,7 +1191,7 @@ onMounted(async () => {
   height: 34px;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
-  text-align: right;
+  text-align: left;
   padding: 0 8px;
   font-size: 13px;
   font-weight: 600;

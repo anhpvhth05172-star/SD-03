@@ -57,7 +57,9 @@ public class PhieuGiamGiaController {
             ));
 
         return phieuGiamGiaRepository.findAll().stream()
-            .filter(p -> conHieuLuc(p, now))
+            .filter(p -> Boolean.TRUE.equals(p.getTrangThai()))
+            .filter(p -> p.getNgayBatDau() == null || !now.isBefore(p.getNgayBatDau()))
+            .filter(p -> p.getNgayKetThuc() == null || !now.isAfter(p.getNgayKetThuc()))
             .map(p -> toDTO(p, allKhPg, usageByPhieuAndKhach, khChuaDungMap))
             .toList();
     }
@@ -66,28 +68,12 @@ public class PhieuGiamGiaController {
     public List<PhieuSuDungCuaToiDTO> cuaToi() {
         Object principal = SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         Long idKhachHang = (Long) principal;
-        LocalDateTime now = LocalDateTime.now();
-        Set<Long> assignedActiveIds = khachHangPhieuGiamGiaRepository.findAll().stream()
-            .filter(r -> Boolean.TRUE.equals(r.getTrangThai())
-                && r.getNgaySuDung() == null
-                && r.getPhieuGiamGia() != null && r.getPhieuGiamGia().getId() != null
-                && r.getKhachHang() != null && idKhachHang.equals(r.getKhachHang().getId()))
-            .map(r -> r.getPhieuGiamGia().getId())
-            .collect(Collectors.toSet());
         Map<Long, Long> dem = lichSuSuDungRepository.demTheoPhieuCuaKhachHang(idKhachHang).stream()
             .collect(Collectors.toMap(
                 row -> (Long) row[0],
                 row -> (Long) row[1]
             ));
         return phieuGiamGiaRepository.findAll().stream()
-            .filter(p -> conHieuLuc(p, now))
-            .filter(p -> !"CA_NHAN".equalsIgnoreCase(p.getPhamVi()) || assignedActiveIds.contains(p.getId()))
-            .filter(p -> {
-                long daDung = dem.getOrDefault(p.getId(), 0L);
-                int limit = p.getGioiHanMoiTaiKhoan() != null && p.getGioiHanMoiTaiKhoan() > 0
-                    ? p.getGioiHanMoiTaiKhoan() : 1;
-                return daDung < limit;
-            })
             .map(p -> new PhieuSuDungCuaToiDTO(
                 p.getId(),
                 p.getMaPhieuGiamGia(),
@@ -100,25 +86,6 @@ public class PhieuGiamGiaController {
                 p.getNgayKetThuc()
             ))
             .toList();
-    }
-
-    private boolean conHieuLuc(PhieuGiamGia p, LocalDateTime now) {
-        if (p == null || !Boolean.TRUE.equals(p.getTrangThai())) {
-            return false;
-        }
-        if (p.getNgayBatDau() != null && now.isBefore(p.getNgayBatDau())) {
-            return false;
-        }
-        if (p.getNgayKetThuc() != null && now.isAfter(p.getNgayKetThuc())) {
-            return false;
-        }
-        if (p.getSoLuong() != null) {
-            int daDung = p.getSoLuongDaSuDung() != null ? p.getSoLuongDaSuDung() : 0;
-            if (p.getSoLuong() <= 0 || daDung >= p.getSoLuong()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     private PhieuGiamGiaDTO toDTO(

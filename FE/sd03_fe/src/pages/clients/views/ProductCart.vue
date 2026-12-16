@@ -25,7 +25,6 @@ const actionError = ref("");
 // ===== Voucher Logic =====
 const allVouchers = ref([]);
 const loadingVouchers = ref(false);
-const vouchersLoaded = ref(false);
 const selectedVoucher = ref(null);
 
 const isPercent = (loai) => /PHAN_TRAM|PERCENT|%/.test(loai);
@@ -124,20 +123,17 @@ async function loadVouchers() {
     const usageList = usageRes.status === "fulfilled" && Array.isArray(usageRes.value) ? usageRes.value : [];
     const map = {};
     for (const u of usageList) {
-      const vid = u?.idPhieuGiamGia ?? u?.id;
-      if (vid != null) {
-        map[vid] = {
-          daSuDung: Number(u.soLanDaDung ?? u.daSuDung ?? 0),
+      if (u && u.id != null) {
+        map[u.id] = {
+          daSuDung: Number(u.daSuDung || 0),
           gioiHanMoiTaiKhoan: Number(u.gioiHanMoiTaiKhoan || 1),
         };
       }
     }
     myVoucherUsage.value = map;
     allVouchers.value = list;
-    vouchersLoaded.value = true;
-  } catch {
+  } catch (err) {
     allVouchers.value = [];
-    vouchersLoaded.value = true;
   } finally {
     loadingVouchers.value = false;
   }
@@ -227,12 +223,21 @@ const applyManualCode = () => {
   chooseVoucher(v);
 };
 
-// Danh sách tất cả voucher còn hiệu lực để hiển thị trong modal chọn voucher (ẩn phiếu hết hiệu lực/hết lượt)
+// Danh sách tất cả voucher kèm trạng thái để hiển thị trong modal chọn voucher
 const voucherModalList = computed(() => {
   const total = cartTotal.value;
+  const rawCid = user.value?.idKhachHang ?? user.value?.id;
+  const cid = rawCid != null ? Number(rawCid) : null;
 
   return allVouchers.value
-    .filter((d) => checkVoucher(d, total, true))
+    .filter((d) => {
+      if (isPersonal(VF.scope(d))) {
+        if (!cid) return false;
+        const assigned = VF.customerIds(d).includes(cid) || VF.usedCustomerIds(d).includes(cid);
+        if (!assigned) return false;
+      }
+      return true;
+    })
     .map((d) => {
       const v = toVoucher(d);
       const eligible = checkVoucher(d, total, false);
@@ -257,45 +262,28 @@ const voucherModalList = computed(() => {
     });
 });
 
-// Không ép tự động áp dụng phiếu; chỉ giữ phiếu khách đã chọn nếu còn hợp lệ
-let hasInitializedCartVoucher = false;
+// Watcher tự động áp dụng voucher tốt nhất (vẫn giữ nguyên nhưng tôn trọng lựa chọn thủ công của khách)
 watch(
-  [allVouchers, cartTotal, myVoucherUsage, vouchersLoaded],
-  ([list]) => {
-    if (!vouchersLoaded.value) return;
+  [bestVoucherOption, cartTotal],
+  ([best]) => {
+    // Nếu khách đã chủ động gỡ mã -> không tự áp lại
+    if (manualRemoved.value) return;
 
-    if (!hasInitializedCartVoucher) {
-      hasInitializedCartVoucher = true;
-      const savedCode = sessionStorage.getItem("ps_selected_voucher_code");
-      if (savedCode && !manualRemoved.value) {
-        const matched = list.find(
-          (d) => String(VF.code(d)).toUpperCase() === savedCode.toUpperCase(),
-        );
-        if (matched && checkVoucher(matched, cartTotal.value)) {
-          const restored = toVoucher(matched);
-          if (calcDiscount(restored, cartTotal.value) > 0) {
-            selectedVoucher.value = restored;
-            userSelectedManually.value = true;
-            return;
-          }
-        }
-        sessionStorage.removeItem("ps_selected_voucher_code");
+    // Nếu khách đã tự chọn một voucher hợp lệ
+    if (userSelectedManually.value && selectedVoucher.value) {
+      const raw = allVouchers.value.find((d) => VF.id(d) === selectedVoucher.value.id);
+      if (raw && checkVoucher(raw, cartTotal.value)) {
+        sessionStorage.setItem("ps_selected_voucher_code", selectedVoucher.value.code);
+        return;
       }
+      userSelectedManually.value = false;
     }
 
+    // Mặc định: tự động chọn voucher tốt nhất
+    selectedVoucher.value = best ? best.v : null;
     if (selectedVoucher.value) {
-      const raw = list.find((d) => VF.id(d) === selectedVoucher.value.id);
-      if (raw && checkVoucher(raw, cartTotal.value)) {
-        const normalized = toVoucher(raw);
-        if (calcDiscount(normalized, cartTotal.value) > 0) {
-          selectedVoucher.value = normalized;
-          sessionStorage.setItem("ps_selected_voucher_code", normalized.code);
-          return;
-        }
-      }
-      // Mất hiệu lực hoặc không đủ đơn tối thiểu -> gỡ về null, không tự đổi mã khác
-      selectedVoucher.value = null;
-      userSelectedManually.value = false;
+      sessionStorage.setItem("ps_selected_voucher_code", selectedVoucher.value.code);
+    } else {
       sessionStorage.removeItem("ps_selected_voucher_code");
     }
   },
@@ -306,18 +294,6 @@ watch(
 const discountAmount = computed(() =>
   calcDiscount(selectedVoucher.value, cartTotal.value),
 );
-
-// Gợi ý phiếu tốt hơn trên màn hình khách (chỉ hiển thị gợi ý, khách tự bấm chọn)
-const betterVoucherSuggestion = computed(() => {
-  const best = bestVoucherOption.value;
-  if (!best || best.discount <= 0) return null;
-  if (selectedVoucher.value && selectedVoucher.value.id === best.v.id) return null;
-  if (best.discount <= discountAmount.value) return null;
-  return {
-    ...best,
-    extraSave: best.discount - discountAmount.value,
-  };
-});
 
 // Tổng tiền sau giảm
 const finalCartTotal = computed(() =>
@@ -832,34 +808,6 @@ const handleClear = async () => {
               </div>
               <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3 py-1 fw-semibold" style="font-size: 12px;">
                 Chọn mã
-              </button>
-            </div>
-
-            <!-- Gợi ý phiếu tốt hơn (khách tự bấm áp dụng) -->
-            <div v-if="betterVoucherSuggestion" class="voucher-box hint">
-              <div class="voucher-ico"><i class="bi bi-stars text-success"></i></div>
-              <div class="flex-grow-1 min-w-0 small">
-                <div class="fw-semibold text-dark">
-                  {{
-                    selectedVoucher
-                      ? `Có phiếu "${betterVoucherSuggestion.v.code}" giảm tốt hơn`
-                      : `Gợi ý phiếu tốt nhất: "${betterVoucherSuggestion.v.code}"`
-                  }}
-                </div>
-                <div class="text-success">
-                  Giảm {{ money(betterVoucherSuggestion.discount) }}
-                  <template v-if="selectedVoucher && betterVoucherSuggestion.extraSave > 0">
-                    (tiết kiệm thêm {{ money(betterVoucherSuggestion.extraSave) }})
-                  </template>
-                </div>
-              </div>
-              <button
-                type="button"
-                class="btn btn-sm btn-outline-success rounded-pill px-3 py-1 fw-semibold flex-shrink-0"
-                style="font-size: 12px;"
-                @click="chooseVoucher(betterVoucherSuggestion.v)"
-              >
-                Áp dụng
               </button>
             </div>
 

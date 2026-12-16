@@ -89,13 +89,10 @@ public class PhieuGiamGiaRestController {
     }
 
     @PutMapping("/toggle-trang-thai/{id}")
-    public ResponseEntity<?> toggleTrangThai(
-            @PathVariable Long id,
-            @RequestBody(required = false) Map<String, Object> body) {
-        Boolean targetStatus = body != null && body.get("trangThai") instanceof Boolean b ? b : null;
-        Boolean newStatus = phieuGiamGiaServiceImpl.capNhatTrangThai(id, targetStatus);
+    public ResponseEntity<?> toggleTrangThai(@PathVariable Long id) {
+        Boolean newStatus = phieuGiamGiaServiceImpl.toggleTrangThai(id);
         return ResponseEntity.ok(Map.of(
-                "message", newStatus ? "Đã kích hoạt phiếu giảm giá" : "Đã ngừng hoạt động phiếu giảm giá",
+                "message", newStatus ? "Đã bật phiếu giảm giá" : "Đã tắt phiếu giảm giá",
                 "trangThai", newStatus
         ));
     }
