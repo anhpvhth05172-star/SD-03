@@ -240,3 +240,30 @@
   max-width: 380px !important;
   width: auto !important;
 }
+
+/* Popup 3 nút xác nhận đổi phiếu giảm giá tại POS */
+.custom-swal-popup.custom-swal-popup-3btn {
+  max-width: 470px !important;
+}
+
+.custom-swal-popup-3btn .custom-swal-actions {
+  flex-wrap: wrap !important;
+}
+
+.custom-swal-deny-btn,
+.swal2-deny {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+  font-size: 0.88rem !important;
+  padding: 8px 16px !important;
+  border: 1px solid #bfdbfe !important;
+  cursor: pointer !important;
+  transition: all 0.15s ease !important;
+}
+
+.custom-swal-deny-btn:hover,
+.swal2-deny:hover {
+  background: #dbeafe !important;
+}

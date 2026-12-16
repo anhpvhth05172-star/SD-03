@@ -1334,7 +1334,8 @@ public class HoaDonService {
                             p.getGioiHanMoiTaiKhoan(), p.getTrangThai(),
                             p.getPhamVi(),
                             chuaDung,
-                            new java.util.ArrayList<>(daDungSet));
+                            new java.util.ArrayList<>(daDungSet),
+                            p.getTenPhieuGiamGia());
                 })
                 .toList();
         List<SanPhamChiTiet> spctEntities = sanPhamChiTietRepository.findAllWithDetails();

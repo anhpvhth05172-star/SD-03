@@ -6,7 +6,8 @@ import { Html5Qrcode } from 'html5-qrcode'
 import http from '@/api/http'
 import { getProvinces, getWards, getServices, tinhPhi, getFreeshipConfig } from '@/api/shipping'
 import { DS_63_TINH_THANH } from '@/api/diaGioi'
-import { notifySuccess, notifyWarning, notifyToastWarning, notifyToast, notifyToastInfo, notifyError, notifyConfirm } from '@/utils/notify'
+import Swal from 'sweetalert2'
+import { notifySuccess, notifyWarning, notifyToastWarning, notifyToast, notifyToastInfo, notifyError, notifyConfirm, broadcastPopupToDisplay, cleanupSwalResidualDom } from '@/utils/notify'
 import { formatVnd, formatDateTime } from '@/utils/format'
 import { chuanHoaKhoangTrang, emailHopLe } from '@/utils/validate'
 import { getDangMo, moCa, getTongKet, ketCa, getDanhSachCaLam } from '@/api/giaoCa'
@@ -321,6 +322,8 @@ const allEmployeesFull = ref([])
 const staffSnapshotMap = new Map()
 const pendingSyncAlerts = ref([])
 let isSyncingHardCases = false
+let currentSyncPromise = null
+let isCheckingOutPreSync = false
 
 const staffUser = computed(() => staffUserRef.value)
 const activePosStaff = computed(() => {
@@ -3472,10 +3475,16 @@ const nextVoucherSuggestion = computed(() => {
 })
 
 
-watch([() => subTotal.value, () => bestVoucherSuggestion.value, () => currentOrder.value?.customer?.id], ([newSubTotal, newBest], [, , oldCustId]) => {
+watch([() => subTotal.value, () => bestVoucherSuggestion.value, () => currentOrder.value?.customer?.id], ([newSubTotal, newBest, newCustId], [oldSubTotal, , oldCustId]) => {
   if (!currentOrder.value) return
   if (newSubTotal <= 0) {
     currentOrder.value.selectedVoucher = null
+    return
+  }
+
+  // Khi chỉ có danh sách phiếu trên server thay đổi (chưa sửa giỏ hàng hay đổi khách):
+  // giữ nguyên phiếu đang áp dụng, không tự đổi và không báo ngay cho đến lúc bấm Thanh toán.
+  if (currentOrder.value.selectedVoucher && (oldSubTotal === undefined || (newSubTotal === oldSubTotal && newCustId === oldCustId))) {
     return
   }
 
@@ -3737,8 +3746,86 @@ const withRequestTimeout = (promise, ms = 4000) => {
   ])
 }
 
+const confirmPosVoucherChange = async ({
+  title = 'Mã giảm giá đã thay đổi!',
+  text = '',
+  showKeepCurrent = false,
+  keepCurrentText = 'Dùng hiện tại',
+  showNewVoucher = true,
+  newVoucherText = 'Dùng phiếu mới',
+  cancelText = 'Hủy'
+}) => {
+  broadcastPopupToDisplay({ title, text, iconType: 'warning', requiresChoice: true })
+  const escapedText = String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/["“]([^"”]+)["”]/g, '<strong>"$1"</strong>')
+    .replace(/\n/g, '<br/>')
+  const escapedTitle = String(title || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+
+  const contentHtml = `
+    <div class="minimal-icon-box is-warning">
+      <svg viewBox="0 0 24 24">
+        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+        <line x1="12" y1="9" x2="12" y2="13"></line>
+        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+      </svg>
+    </div>
+    <div class="minimal-title">${escapedTitle}</div>
+    ${escapedText ? `<div class="minimal-desc">${escapedText}</div>` : ''}
+  `
+
+  try {
+    const result = await Swal.fire({
+      showClass: { popup: 'swal2-show', backdrop: 'swal2-backdrop-show', icon: '' },
+      hideClass: { popup: '', backdrop: '', icon: '' },
+      returnFocus: false,
+      html: contentHtml,
+      showCancelButton: true,
+      cancelButtonText: cancelText,
+      showDenyButton: Boolean(showKeepCurrent),
+      denyButtonText: keepCurrentText,
+      showConfirmButton: Boolean(showNewVoucher),
+      confirmButtonText: newVoucherText,
+      reverseButtons: true,
+      allowOutsideClick: true,
+      allowEscapeKey: true,
+      customClass: {
+        popup: 'custom-swal-popup custom-swal-popup-3btn',
+        container: 'custom-swal-container',
+        actions: 'custom-swal-actions',
+        confirmButton: 'custom-swal-confirm-btn',
+        denyButton: 'custom-swal-deny-btn',
+        cancelButton: 'custom-swal-cancel-btn'
+      },
+      buttonsStyling: false,
+      didClose: () => {
+        broadcastPopupToDisplay(null)
+        setTimeout(cleanupSwalResidualDom, 10)
+      }
+    })
+    if (result?.isConfirmed) return 'new'
+    if (result?.isDenied) return 'current'
+    return 'cancel'
+  } finally {
+    broadcastPopupToDisplay(null)
+    setTimeout(cleanupSwalResidualDom, 20)
+  }
+}
+
 const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, silentToast: false }) => {
-  if (isSyncingHardCases) return { abortedByStaffLock: false, changes: [] }
+  if (isSyncingHardCases) {
+    if (!options.isBeforeCheckout) {
+      return { abortedByStaffLock: false, abortedByVoucher: false, voucherConfirmedCheckout: false, changes: [] }
+    }
+    if (currentSyncPromise) {
+      await currentSyncPromise.catch(() => {})
+    }
+  }
   if (!options.isBeforeCheckout) {
     const hasOpenModalOrDialog =
       isQrModalOpen.value ||
@@ -3749,29 +3836,37 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
       isRecentInvoicesModalOpen.value ||
       isProcessingCheckout.value
     if (hasOpenModalOrDialog) {
-      return { abortedByStaffLock: false, changes: [] }
+      return { abortedByStaffLock: false, abortedByVoucher: false, voucherConfirmedCheckout: false, changes: [] }
     }
   }
   isSyncingHardCases = true
   const changes = []
   let abortedByStaffLock = false
+  let abortedByVoucher = false
+  let voucherConfirmedCheckout = false
 
-  try {
-    const [formRes, prodRes] = await Promise.allSettled([
-      withRequestTimeout(http.get('/hoa-don/form-data'), 4000),
-      withRequestTimeout(http.get('/v1/san-pham-chi-tiet', { params: { page: 0, size: 500, excludePosClientId: posClientId } }).then(r => r.data), 4000)
-    ])
+  const syncTask = (async () => {
+    try {
+      const syncTimeoutMs = options.isBeforeCheckout ? 12000 : 6000
+      const [formRes, prodRes] = await Promise.allSettled([
+        withRequestTimeout(http.get('/hoa-don/form-data'), syncTimeoutMs),
+        withRequestTimeout(http.get('/v1/san-pham-chi-tiet', { params: { page: 0, size: 500, excludePosClientId: posClientId } }).then(r => r.data), syncTimeoutMs)
+      ])
+      if (options.isBeforeCheckout && formRes.status !== 'fulfilled') {
+        console.warn('[POS] Kiểm tra phiếu giảm giá trước thanh toán không tải được form-data:', formRes.reason)
+      }
 
-    if (formRes.status === 'fulfilled' && Array.isArray(formRes.value?.data?.nhanViens)) {
-      const staffCheck = syncEmployeeListAndCheckRole(formRes.value.data.nhanViens, false)
-      if (staffCheck.abortedByStaffLock) {
-        abortedByStaffLock = true
-        return { abortedByStaffLock, changes: staffCheck.changes }
+      if (formRes.status === 'fulfilled' && Array.isArray(formRes.value?.data?.nhanViens)) {
+        const staffCheck = syncEmployeeListAndCheckRole(formRes.value.data.nhanViens, false)
+        if (staffCheck.abortedByStaffLock) {
+          abortedByStaffLock = true
+          changes.push(...staffCheck.changes)
+          return
+        }
+        if (staffCheck.changes.length > 0) {
+          changes.push(...staffCheck.changes)
+        }
       }
-      if (staffCheck.changes.length > 0) {
-        changes.push(...staffCheck.changes)
-      }
-    }
 
     const oldSubTotalsMap = new Map()
     for (const order of pendingOrders.value) {
@@ -3809,12 +3904,12 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
       const rawVouchers = d.phieuGiamGias || []
       allVouchers.value = rawVouchers.filter(v => v.trangThai !== false)
 
-      const now = new Date()
-      for (const order of pendingOrders.value) {
-        if (!order.selectedVoucher) continue
+      // Chỉ kiểm tra và bật popup xác nhận đổi phiếu giảm giá khi bấm Thanh toán;
+      // trong lúc đang mua hàng vẫn giữ nguyên phiếu đang áp dụng và không báo ngay.
+      if (options.isBeforeCheckout && currentOrder.value?.selectedVoucher) {
+        const order = currentOrder.value
         const oldV = order.selectedVoucher
         const vCode = oldV.ma || oldV.maPhieuGiamGia || 'Voucher'
-        const orderLabel = pendingOrders.value.length > 1 ? ` (${order.title})` : ''
         const freshV = rawVouchers.find(v =>
           Number(v.id) === Number(oldV.id) ||
           (v.ma && String(v.ma).toUpperCase() === String(vCode).toUpperCase())
@@ -3828,6 +3923,7 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
         const isCaNhan = freshV && (freshV.phamVi === 'CA_NHAN' || freshV.scope === 'CA_NHAN')
         const alreadyUsed = Boolean(custId && freshV && hasCustomerUsedVoucher(freshV, custId))
         const notAssigned = Boolean(isCaNhan && (!custId || !isVoucherAssignedToCustomer(freshV, custId)))
+        const now = new Date()
 
         let voucherInvalidReason = ''
         if (!freshV || freshV.trangThai === false) {
@@ -3847,62 +3943,85 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
         }
 
         if (voucherInvalidReason) {
-          if (options.isBeforeCheckout) {
-            const tempOrder = { ...order, selectedVoucher: null }
-            const best = getBestVoucherForOrder(tempOrder)
-            if (best && best.voucher && Number(best.voucher.id) !== Number(oldV.id)) {
-              const applyBest = await notifyConfirm(
-                'Mã giảm giá đã thay đổi!',
-                `${voucherInvalidReason}. Bạn có muốn áp dụng mã giảm giá tốt nhất "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)}) không?`,
-                'Áp dụng mã tốt nhất',
-                'Không dùng mã'
-              )
-              if (applyBest) {
-                order.selectedVoucher = best.voucher
-                changes.push(`Đổi voucher: Đã áp dụng mã giảm giá tốt nhất "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)})`)
-                continue
-              }
-            }
+          const tempOrder = { ...order, selectedVoucher: null }
+          const best = getBestVoucherForOrder(tempOrder)
+          const hasReplacement = Boolean(best && best.voucher && Number(best.voucher.id) !== Number(oldV.id))
+          const choice = await confirmPosVoucherChange({
+            title: 'Mã giảm giá không còn khả dụng!',
+            text: hasReplacement
+              ? `${voucherInvalidReason}. Phiếu mới thay thế: "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)}).`
+              : `${voucherInvalidReason}. Bạn có muốn tiếp tục thanh toán mà không dùng phiếu giảm giá không?`,
+            showKeepCurrent: false,
+            showNewVoucher: true,
+            newVoucherText: hasReplacement ? 'Dùng phiếu mới' : 'Tiếp tục không dùng phiếu',
+            cancelText: 'Hủy'
+          })
+          if (choice === 'new') {
+            order.selectedVoucher = hasReplacement ? best.voucher : null
+            order.userSelectedVoucherManually = hasReplacement
+            order.userRemovedVoucher = !hasReplacement
+            voucherConfirmedCheckout = true
+            savePendingOrdersToStorage()
+            broadcastActiveOrder()
+          } else {
+            abortedByVoucher = true
           }
-          order.selectedVoucher = null
-          changes.push(`Sửa voucher: ${voucherInvalidReason}${orderLabel} và được tự động gỡ`)
-          continue
-        }
+        } else {
+          const newDiscAmt = calculateVoucherDiscount(freshV, newOrderSubTotal)
+          const valueEdited =
+            Number(oldV.giaTriGiam || 0) !== Number(freshV.giaTriGiam || 0) ||
+            String(oldV.loaiGiamGia || '') !== String(freshV.loaiGiamGia || '') ||
+            Number(oldV.giamToiDa || 0) !== Number(freshV.giamToiDa || 0) ||
+            Number(oldV.hoaDonToiThieu || 0) !== Number(freshV.hoaDonToiThieu || 0)
+          const infoEdited =
+            String(oldV.ma || '') !== String(freshV.ma || '') ||
+            String(oldV.ten || '') !== String(freshV.ten || '') ||
+            (oldV.tenPhieuGiamGia !== undefined && String(oldV.tenPhieuGiamGia || '') !== String(freshV.tenPhieuGiamGia || '')) ||
+            String(oldV.ngayBatDau || '') !== String(freshV.ngayBatDau || '') ||
+            String(oldV.ngayKetThuc || '') !== String(freshV.ngayKetThuc || '') ||
+            Number(oldV.soLuong ?? -1) !== Number(freshV.soLuong ?? -1) ||
+            Number(oldV.gioiHanMoiTaiKhoan ?? 1) !== Number(freshV.gioiHanMoiTaiKhoan ?? 1) ||
+            String(oldV.phamVi || 'CONG_KHAI') !== String(freshV.phamVi || 'CONG_KHAI')
 
-        const newDiscAmt = calculateVoucherDiscount(freshV, newOrderSubTotal)
-        const valueEdited =
-          Number(oldV.giaTriGiam || 0) !== Number(freshV.giaTriGiam || 0) ||
-          String(oldV.loaiGiamGia || '') !== String(freshV.loaiGiamGia || '') ||
-          Number(oldV.giamToiDa || 0) !== Number(freshV.giamToiDa || 0) ||
-          Number(oldV.hoaDonToiThieu || 0) !== Number(freshV.hoaDonToiThieu || 0)
-
-        if (valueEdited) {
-          if (options.isBeforeCheckout) {
+          if (valueEdited || infoEdited) {
             const tempOrder = { ...order, selectedVoucher: freshV }
             const best = getBestVoucherForOrder(tempOrder)
-            if (best && best.voucher && Number(best.voucher.id) !== Number(freshV.id) && best.discount > newDiscAmt) {
-              const applyBest = await notifyConfirm(
-                'Mã giảm giá đã thay đổi!',
-                `Phiếu giảm giá "${freshV.ma || vCode}" vừa thay đổi giá trị (giảm ${formatVnd(oldDiscAmt)} → ${formatVnd(newDiscAmt)}). Bạn có muốn áp dụng mã giảm giá tốt nhất "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)}) không?`,
-                'Áp dụng mã tốt nhất',
-                'Không dùng mã'
-              )
-              if (applyBest) {
-                order.selectedVoucher = best.voucher
-                changes.push(`Đổi voucher: Đã áp dụng mã giảm giá tốt nhất "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)})`)
-                continue
-              }
+            const hasBetterNewVoucher = Boolean(
+              best && best.voucher && Number(best.voucher.id) !== Number(freshV.id) && best.discount > newDiscAmt
+            )
+            const reasonLead = valueEdited
+              ? `Phiếu giảm giá "${freshV.ma || vCode}" vừa thay đổi giá trị (giảm ${formatVnd(oldDiscAmt)} → ${formatVnd(newDiscAmt)}).`
+              : `Thông tin phiếu giảm giá "${freshV.ma || vCode}" vừa được cập nhật (giảm ${formatVnd(newDiscAmt)}).`
+            const choice = await confirmPosVoucherChange({
+              title: 'Mã giảm giá đã thay đổi!',
+              text: hasBetterNewVoucher
+                ? `${reasonLead} Bạn có thể giữ phiếu hiện tại hoặc chuyển sang phiếu mới "${best.voucher.ma || best.voucher.ten}" (giảm ${formatVnd(best.discount)}).`
+                : `${reasonLead} Bạn có muốn tiếp tục dùng phiếu hiện tại không?`,
+              showKeepCurrent: true,
+              keepCurrentText: 'Dùng hiện tại',
+              showNewVoucher: hasBetterNewVoucher,
+              newVoucherText: 'Dùng phiếu mới',
+              cancelText: 'Hủy'
+            })
+            if (choice === 'new' && hasBetterNewVoucher) {
+              order.selectedVoucher = best.voucher
+              order.userSelectedVoucherManually = true
+              order.userRemovedVoucher = false
+              voucherConfirmedCheckout = true
+              savePendingOrdersToStorage()
+              broadcastActiveOrder()
+            } else if (choice === 'current') {
+              order.selectedVoucher = freshV
+              order.userRemovedVoucher = false
+              voucherConfirmedCheckout = true
+              savePendingOrdersToStorage()
+              broadcastActiveOrder()
+            } else {
+              abortedByVoucher = true
             }
+          } else if (oldDiscAmt !== newDiscAmt && oldOrderSubTotal !== newOrderSubTotal) {
+            order.selectedVoucher = freshV
           }
-          order.selectedVoucher = freshV
-          changes.push(
-            `Sửa voucher: Phiếu giảm giá "${freshV.ma || vCode}"${orderLabel} vừa thay đổi giá trị giảm (Số tiền giảm: ${formatVnd(oldDiscAmt)} → ${formatVnd(newDiscAmt)})`
-          )
-        } else if (oldDiscAmt !== newDiscAmt && oldOrderSubTotal !== newOrderSubTotal) {
-          order.selectedVoucher = freshV
-          changes.push(
-            `Cập nhật voucher "${freshV.ma || vCode}"${orderLabel}: Mức giảm điều chỉnh từ ${formatVnd(oldDiscAmt)} → ${formatVnd(newDiscAmt)} theo đơn giá mới`
-          )
         }
       }
     }
@@ -3930,9 +4049,14 @@ const validateAndSyncHardCases = async (options = { isBeforeCheckout: false, sil
     console.warn('Đồng bộ dữ liệu thời gian thực POS thất bại:', err)
   } finally {
     isSyncingHardCases = false
+    currentSyncPromise = null
   }
+  })()
 
-  return { abortedByStaffLock, changes }
+  currentSyncPromise = syncTask
+  await syncTask
+
+  return { abortedByStaffLock, abortedByVoucher, voucherConfirmedCheckout, changes }
 }
 
 const applyVoucher = async (voucher) => {
@@ -4007,7 +4131,7 @@ watch(tienMatDuKienSauChi, (tienMoi, tienCu) => {
 
 const handleCheckout = async (options = {}) => {
   const skipConfirm = options?.skipConfirm === true
-  if (!currentOrder.value || isProcessingCheckout.value) return
+  if (!currentOrder.value || isProcessingCheckout.value || isCheckingOutPreSync) return
   if (currentOrder.value.cart.length === 0) {
     notifyWarning('Giỏ hàng trống', 'Vui lòng chọn ít nhất 1 sản phẩm vào giỏ hàng trước khi thanh toán!')
     return
@@ -4019,8 +4143,21 @@ const handleCheckout = async (options = {}) => {
     return
   }
 
-  const syncRes = await validateAndSyncHardCases({ isBeforeCheckout: true, silentToast: true })
-  if (syncRes.abortedByStaffLock) return
+  let syncRes
+  isCheckingOutPreSync = true
+  try {
+    syncRes = await validateAndSyncHardCases({ isBeforeCheckout: true, silentToast: true })
+  } finally {
+    isCheckingOutPreSync = false
+  }
+  if (syncRes.abortedByStaffLock || syncRes.abortedByVoucher) return
+
+  if (syncRes.voucherConfirmedCheckout) {
+    await nextTick()
+    if (!currentOrder.value.customCashGiven) {
+      currentOrder.value.cashGiven = finalTotal.value
+    }
+  }
 
   const combinedAlerts = [...new Set([...pendingSyncAlerts.value, ...syncRes.changes])].filter(c => !c.toLowerCase().includes('nhân viên') && !c.toLowerCase().includes('vai trò'))
   pendingSyncAlerts.value = []
@@ -4113,7 +4250,7 @@ const handleCheckout = async (options = {}) => {
   const isDeliveryOrder = Boolean(currentOrder.value.isDelivery)
   const targetStatus = isDeliveryOrder ? 'Đã xác nhận' : 'Đã hoàn thành'
 
-  if (!skipConfirm && combinedAlerts.length === 0) {
+  if (!skipConfirm && combinedAlerts.length === 0 && !syncRes.voucherConfirmedCheckout) {
     const ok = await notifyConfirm(
       'Xác nhận thanh toán',
       'Bạn có chắc chắn muốn xác nhận thanh toán đơn hàng này không?',
@@ -4242,13 +4379,34 @@ const handleCheckout = async (options = {}) => {
             }
           }
         }
-        const nextBest = getBestVoucherForOrder(currentOrder.value)
-        currentOrder.value.selectedVoucher = nextBest?.voucher || null
-        payload.idPhieuGiamGia = nextBest?.voucher ? nextBest.voucher.id : null
-
-        notifyWarning('Tự động đổi voucher', `Mã vừa chọn không hợp lệ với khách hàng. Hệ thống tự động chuyển sang ${nextBest?.voucher ? `mã tốt nhất tiếp theo "${nextBest.voucher.ma}"` : 'không dùng voucher'} và hoàn tất thanh toán!`)
-
-        invoiceRes = await doCheckoutCall()
+        const altVouchers = allVouchers.value
+          .filter(v => Number(v.id) !== rejectedVoucherId && isVoucherEligible(v, currentOrder.value))
+          .map(v => ({ voucher: v, discount: calculateVoucherDiscount(v, subTotal.value) }))
+          .filter(x => x.discount > 0)
+          .sort((a, b) => b.discount - a.discount)
+        const nextBest = altVouchers[0] || null
+        const hasReplacement = Boolean(nextBest?.voucher)
+        const choice = await confirmPosVoucherChange({
+          title: 'Mã giảm giá không còn khả dụng!',
+          text: hasReplacement
+            ? `${errMsg}. Phiếu mới thay thế: "${nextBest.voucher.ma || nextBest.voucher.ten}" (giảm ${formatVnd(nextBest.discount)}).`
+            : `${errMsg}. Bạn có muốn tiếp tục thanh toán mà không dùng phiếu giảm giá không?`,
+          showKeepCurrent: false,
+          showNewVoucher: true,
+          newVoucherText: hasReplacement ? 'Dùng phiếu mới' : 'Tiếp tục không dùng phiếu',
+          cancelText: 'Hủy'
+        })
+        if (choice === 'new') {
+          currentOrder.value.selectedVoucher = hasReplacement ? nextBest.voucher : null
+          currentOrder.value.userSelectedVoucherManually = hasReplacement
+          currentOrder.value.userRemovedVoucher = !hasReplacement
+          payload.idPhieuGiamGia = hasReplacement ? nextBest.voucher.id : null
+          savePendingOrdersToStorage()
+          broadcastActiveOrder()
+          invoiceRes = await doCheckoutCall()
+        } else {
+          return
+        }
       } else {
         throw checkoutErr
       }
