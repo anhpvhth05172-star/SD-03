@@ -184,7 +184,7 @@ class ChatHopSinhChungTest {
 
         assertThatThrownBy(() -> service.guiTinKhach(10L, 2L, null, "Alo"))
             .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("10 phút");
+            .hasMessageContaining("1 phút");
         assertThat(h.getTrangThai()).isEqualTo(HoiThoai.TRANG_THAI_DONG);
     }
 
@@ -198,7 +198,7 @@ class ChatHopSinhChungTest {
 
         assertThatThrownBy(() -> service.guiTinNhanVien(10L, 4L, "Chào bạn"))
             .isInstanceOf(IllegalStateException.class)
-            .hasMessageContaining("10 phút");
+            .hasMessageContaining("1 phút");
         assertThat(h.getTrangThai()).isEqualTo(HoiThoai.TRANG_THAI_DONG);
     }
 
@@ -371,5 +371,19 @@ class ChatHopSinhChungTest {
         HoiThoaiDTO dto = service.danhDauDaXuLyDanhGia(55L, 4L);
 
         assertThat(dto.getDaXuLyDanhGia()).isTrue();
+    }
+
+    @Test
+    void daHetHanPhienNhanVien_Moc1Phut_ChinhXacBien() {
+        LocalDateTime now = LocalDateTime.now();
+        HoiThoai h = hoiThoaiDangMo(nhanVien(4L, "duc"));
+
+        h.setNgayCapNhat(now.minusSeconds(30));
+        assertThat(ChatService.daHetHanPhienNhanVien(h, now)).isFalse();
+        assertThat(ChatService.tinhThoiGianConLaiGiay(h, now)).isEqualTo(30L);
+
+        h.setNgayCapNhat(now.minusSeconds(65));
+        assertThat(ChatService.daHetHanPhienNhanVien(h, now)).isTrue();
+        assertThat(ChatService.tinhThoiGianConLaiGiay(h, now)).isZero();
     }
 }

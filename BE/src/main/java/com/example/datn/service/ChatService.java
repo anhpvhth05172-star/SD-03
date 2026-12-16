@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ChatService {
 
-    public static final long PHIEN_NHAN_VIEN_HET_HAN_PHUT = 10L;
+    public static final long PHIEN_NHAN_VIEN_HET_HAN_PHUT = 1L;
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private final HoiThoaiRepository hoiThoaiRepository;
@@ -174,7 +174,9 @@ public class ChatService {
             .orElseThrow(() -> new ResourceNotFoundException("Khong tim thay hoi thoai"));
         xacMinhSoHuu(hoiThoai, idKhachHang, maAnDanh);
         if (dongNeuHetHan(hoiThoai)) {
-            throw new IllegalStateException("Phiên hỗ trợ đã tự động kết thúc sau 10 phút không hoạt động");
+            throw new IllegalStateException(
+                "Phiên hỗ trợ đã tự động kết thúc sau " + PHIEN_NHAN_VIEN_HET_HAN_PHUT + " phút không hoạt động"
+            );
         }
         if (HoiThoai.TRANG_THAI_CHO_TIEP_NHAN.equals(hoiThoai.getTrangThai())) {
             throw new IllegalStateException("Yêu cầu hỗ trợ đang chờ nhân viên tiếp nhận");
@@ -211,7 +213,9 @@ public class ChatService {
             hoiThoai.setNhanVienPhuTrach(nv);
         }
         if (dongNeuHetHan(hoiThoai)) {
-            throw new IllegalStateException("Phiên hỗ trợ đã tự động kết thúc sau 10 phút không hoạt động");
+            throw new IllegalStateException(
+                "Phiên hỗ trợ đã tự động kết thúc sau " + PHIEN_NHAN_VIEN_HET_HAN_PHUT + " phút không hoạt động"
+            );
         }
         if (!HoiThoai.TRANG_THAI_DANG_MO.equals(hoiThoai.getTrangThai())) {
             throw new IllegalStateException("Hội thoại đã kết thúc");
@@ -353,7 +357,9 @@ public class ChatService {
             .findByIdAndLoai(idHoiThoai, HoiThoai.LOAI_NHAN_VIEN)
             .orElseThrow(() -> new ResourceNotFoundException("Khong tim thay hoi thoai"));
         if (dongNeuHetHan(hoiThoai)) {
-            throw new IllegalStateException("Phiên hỗ trợ đã hết hạn sau 10 phút và tự động đóng");
+            throw new IllegalStateException(
+                "Phiên hỗ trợ đã hết hạn sau " + PHIEN_NHAN_VIEN_HET_HAN_PHUT + " phút và tự động đóng"
+            );
         }
         if (HoiThoai.TRANG_THAI_CHO_TIEP_NHAN.equals(hoiThoai.getTrangThai())) {
             var nv = new com.example.datn.entity.NhanVien();
@@ -366,7 +372,7 @@ public class ChatService {
         return toNVDTO(hoiThoai);
     }
 
-    @Scheduled(fixedDelay = 60 * 1000)
+    @Scheduled(fixedDelay = 15 * 1000)
     @Transactional
     public void tuDongDongPhienHetHan() {
         try {
@@ -421,7 +427,11 @@ public class ChatService {
         TinNhan t = new TinNhan();
         t.setHoiThoai(h);
         t.setLoaiNguoiGui(TinNhan.GUI_HE_THONG);
-        t.setNoiDung("Do không nhận được phản hồi từ bạn trong 10 phút, phiên hỗ trợ đã tự động kết thúc.");
+        t.setNoiDung(
+            "Do không nhận được phản hồi từ bạn trong "
+                + PHIEN_NHAN_VIEN_HET_HAN_PHUT
+                + " phút, phiên hỗ trợ đã tự động kết thúc."
+        );
         t.setDaDoc(true);
         t.setNgayTao(now);
         tinNhanRepository.save(t);
