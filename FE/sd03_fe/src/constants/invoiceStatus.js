@@ -24,14 +24,6 @@ export const TRANG_THAI_POS_GIAO_HANG = [
 
 export const TRANG_THAI_POS = ['Chờ xác nhận', 'Đã xác nhận', 'Đã hoàn thành']
 
-export const TRANG_THAI_GIAO_THAT_BAI = [
-  'Chờ xác nhận',
-  'Đã xác nhận',
-  'Chờ giao hàng',
-  'Đang giao hàng',
-  'Giao hàng thất bại',
-]
-
 export const TRANG_THAI_KET_THUC = ['Đã hủy', 'Đã hoàn tiền']
 
 export const nhanBuoc = (ten) => (ten === 'Đã giao hàng' ? 'Giao hàng thành công' : ten)
@@ -130,7 +122,7 @@ export const trangThaiTiepTheoOf = (invoice) => {
 export const pillClass = (value) => {
   if (['Đã hoàn thành', 'Đã giao hàng', 'Đã xác nhận', 'Đã thanh toán'].includes(value))
     return 'inv-pill-green'
-  if (['Đã hủy', 'Đã hoàn tiền', 'Giao hàng thất bại'].includes(value)) return 'inv-pill-red'
+  if (['Đã hủy', 'Đã hoàn tiền'].includes(value)) return 'inv-pill-red'
   if (['Chờ thanh toán', 'Chờ xác nhận', 'Chờ giao hàng'].includes(value)) return 'inv-pill-amber'
   if (['Đang giao hàng'].includes(value)) return 'inv-pill-teal'
   return 'inv-pill-gray'

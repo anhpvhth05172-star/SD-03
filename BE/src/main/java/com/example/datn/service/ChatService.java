@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ChatService {
 
-    public static final long PHIEN_NHAN_VIEN_HET_HAN_PHUT = 1L;
+    public static final long PHIEN_NHAN_VIEN_HET_HAN_PHUT = 2L;
     private static final Logger log = LoggerFactory.getLogger(ChatService.class);
 
     private final HoiThoaiRepository hoiThoaiRepository;

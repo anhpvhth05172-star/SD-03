@@ -108,7 +108,7 @@ public class ThongKeService {
 
     private static final List<String> THU_TU_TRANG_THAI = List.of(
         "CHO_THANH_TOAN", "DA_THANH_TOAN", "CHO_XAC_NHAN", "DA_XAC_NHAN", "CHO_GIAO_HANG", "DANG_GIAO_HANG",
-        "GIAO_HANG_THAT_BAI", "DA_GIAO_HANG", "DA_HOAN_THANH", "DA_HUY", "DA_HOAN_TIEN"
+        "DA_GIAO_HANG", "DA_HOAN_THANH", "DA_HUY", "DA_HOAN_TIEN"
     );
 
     private static final Map<String, String> NHAN_TRANG_THAI = Map.ofEntries(
@@ -119,7 +119,6 @@ public class ThongKeService {
         Map.entry("CHO_GIAO_HANG", "Chờ giao hàng"),
         Map.entry("DANG_GIAO_HANG", "Đang giao hàng"),
         Map.entry("DA_GIAO_HANG", "Đã giao hàng"),
-        Map.entry("GIAO_HANG_THAT_BAI", "Giao hàng thất bại"),
         Map.entry("DA_HOAN_THANH", "Đã hoàn thành"),
         Map.entry("DA_HUY", "Đã hủy"),
         Map.entry("DA_HOAN_TIEN", "Đã hoàn tiền")
@@ -156,7 +155,7 @@ public class ThongKeService {
         }
         if ("ONLINE".equalsIgnoreCase(loaiDon)) {
             boolean laTienMatCod = laTienMat(maHinhThuc);
-            boolean chuaXacNhan = "CHO_THANH_TOAN".equals(tt) || "CHO_XAC_NHAN".equals(tt) || "GIAO_HANG_THAT_BAI".equals(tt);
+            boolean chuaXacNhan = "CHO_THANH_TOAN".equals(tt) || "CHO_XAC_NHAN".equals(tt);
             if (!laTienMatCod && !chuaXacNhan) {
                 return true;
             }

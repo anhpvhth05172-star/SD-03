@@ -22,7 +22,7 @@ const AI_GREETING_MESSAGE = {
   noiDung:
     'Xin chào! Tôi là Trợ lý AI của PolyShoes. Tôi có thể giúp bạn tìm mẫu giày phù hợp, tư vấn chọn size hoặc gợi ý sản phẩm theo nhu cầu của bạn hôm nay!',
 }
-const STAFF_SESSION_TIMEOUT_MS = 1 * 60 * 1000
+const STAFF_SESSION_TIMEOUT_MS = 2 * 60 * 1000
 
 const mo = ref(false)
 const cheDo = ref('ai') // 'nhan-vien' | 'ai'
@@ -428,7 +428,7 @@ const thoiGianConLaiNhanVien = computed(() => {
 const thoiGianCanhBaoNhanVien = computed(() => {
   const rem = remSecNhanVien.value
   if (rem == null || rem > 30) return ''
-  if (rem <= 0) return '⌛ Phiên hỗ trợ đã hết 1 phút, đang kết thúc phiên...'
+  if (rem <= 0) return '⌛ Phiên hỗ trợ đã hết 2 phút, đang kết thúc phiên...'
   if (rem <= 15) {
     return `⚠️ Phiên hỗ trợ sẽ tự động đóng sau ${rem} giây nếu không có tin nhắn mới!`
   }
@@ -512,7 +512,7 @@ onUnmounted(() => {
           'is-urgent': remSecNhanVien != null && remSecNhanVien <= 15,
         }"
       >
-        <span>Phiên hỗ trợ tự đóng sau 1 phút không hoạt động</span>
+        <span>Phiên hỗ trợ tự đóng sau 2 phút không hoạt động</span>
         <strong v-if="thoiGianConLaiNhanVien">Còn {{ thoiGianConLaiNhanVien }}</strong>
       </div>
       <div v-if="cheDo === 'nhan-vien' && thoiGianCanhBaoNhanVien" class="chat-time-alert">
@@ -522,7 +522,7 @@ onUnmounted(() => {
         <p v-if="loi" class="chat-error">{{ loi }}</p>
         <div v-if="cheDo === 'nhan-vien' && !hoiThoaiNhanVien && !loi" class="chat-start-staff">
           <p class="chat-start-title">Bạn cần hỗ trợ trực tiếp từ nhân viên PolyShoes?</p>
-          <p class="chat-start-hint">Phiên hỗ trợ nhân viên tự đóng sau 1 phút không hoạt động.</p>
+          <p class="chat-start-hint">Phiên hỗ trợ nhân viên tự đóng sau 2 phút không hoạt động.</p>
           <button type="button" class="chat-new-btn" :disabled="dangTaoMoi" @click="batDauHoiThoaiMoi">
             {{ dangTaoMoi ? 'Đang mở...' : 'Bắt đầu cuộc trò chuyện mới' }}
           </button>

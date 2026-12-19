@@ -91,7 +91,6 @@ public class HoaDonService {
     private static final int TEN_TOI_DA = 150;
     private static final int DIA_CHI_TOI_DA = 500;
     private static final int GHI_CHU_TOI_DA = 1000;
-    private static final int SO_LAN_GIAO_THAT_BAI_TU_DONG_HUY = 3;
 
     private static final String[][] TRANG_THAI_MAP = {
             { "CHO_THANH_TOAN", "Chờ thanh toán" },
@@ -101,7 +100,6 @@ public class HoaDonService {
             { "CHO_GIAO_HANG", "Chờ giao hàng" },
             { "DANG_GIAO_HANG", "Đang giao hàng" },
             { "DA_GIAO_HANG", "Đã giao hàng" },
-            { "GIAO_HANG_THAT_BAI", "Giao hàng thất bại" },
             { "DA_HOAN_THANH", "Đã hoàn thành" },
             { "DA_HUY", "Đã hủy" },
             { "CHO_HOAN_TIEN", "Chờ hoàn tiền" },
@@ -115,10 +113,9 @@ public class HoaDonService {
         TRANSITION_MAP.put("CHO_XAC_NHAN", List.of("DA_XAC_NHAN", "DA_HUY", "CHO_HOAN_TIEN", "DA_HOAN_TIEN"));
         TRANSITION_MAP.put("DA_XAC_NHAN", List.of("CHO_GIAO_HANG", "DA_HUY", "CHO_HOAN_TIEN"));
         TRANSITION_MAP.put("CHO_GIAO_HANG", List.of("DANG_GIAO_HANG", "DA_HUY", "CHO_HOAN_TIEN"));
-        TRANSITION_MAP.put("DANG_GIAO_HANG", List.of("DA_HOAN_THANH", "GIAO_HANG_THAT_BAI", "CHO_HOAN_TIEN"));
+        TRANSITION_MAP.put("DANG_GIAO_HANG", List.of("DA_HOAN_THANH", "CHO_HOAN_TIEN"));
         TRANSITION_MAP.put("DA_GIAO_HANG", List.of("DA_HOAN_THANH", "CHO_HOAN_TIEN"));
         TRANSITION_MAP.put("DA_HOAN_THANH", List.of("DA_HOAN_TIEN", "CHO_HOAN_TIEN"));
-        TRANSITION_MAP.put("GIAO_HANG_THAT_BAI", List.of("DANG_GIAO_HANG", "CHO_HOAN_TIEN", "DA_HUY"));
         TRANSITION_MAP.put("CHO_HOAN_TIEN", List.of("DA_HOAN_TIEN", "DA_HUY"));
         TRANSITION_MAP.put("DA_HUY", List.of());
         TRANSITION_MAP.put("DA_HOAN_TIEN", List.of());
@@ -1056,9 +1053,6 @@ public class HoaDonService {
                 && isBlank(hoaDon.getDiaChiNhanHang())) {
             throw new IllegalArgumentException("Đơn giao hàng cần có địa chỉ nhận hàng hợp lệ để xác nhận");
         }
-        boolean laLanThatBaiThuBa = "GIAO_HANG_THAT_BAI".equals(maMoi)
-                && lichSuHoaDonRepository.countByHoaDonIdAndTrangThai(id,
-                        "GIAO_HANG_THAT_BAI") >= SO_LAN_GIAO_THAT_BAI_TU_DONG_HUY - 1;
         if (("DA_HUY".equals(maMoi) || "DA_HOAN_TIEN".equals(maMoi) || "CHO_HOAN_TIEN".equals(maMoi))
                 && daTruKho(hoaDon)) {
             hoanTonKho(id);
@@ -1089,20 +1083,6 @@ public class HoaDonService {
                         });
             }
             lichSuSuDungRepository.deleteByHoaDonId(hoaDon.getId());
-        }
-        if (laLanThatBaiThuBa) {
-            hoaDon.setTrangThai("DA_HUY");
-            hoaDon.setNguoiCapNhat(nguoiCapNhatHienTai());
-            hoaDon.setNgayCapNhat(LocalDateTime.now());
-            saved = hoaDonRepository.save(hoaDon);
-            // Giao thất bại lần thứ ba tự hủy đơn; hoàn tồn đúng một lần.
-            hoanTonKho(id);
-            ghiLichSuTrangThai(
-                    saved,
-                    "GIAO_HANG_THAT_BAI",
-                    "DA_HUY",
-                    "Tự động hủy sau " + SO_LAN_GIAO_THAT_BAI_TU_DONG_HUY + " lần giao hàng thất bại",
-                    "Hệ thống");
         }
         guiEmailHoaDonTuDong(saved, null);
         return toFullDTO(saved);
@@ -1428,19 +1408,17 @@ public class HoaDonService {
         if (req.getIdKhachHang() == null && !TEN_KHACH_HANG_HOP_LE.matcher(ten).matches()) {
             throw new IllegalArgumentException("Tên khách hàng chứa ký tự không hợp lệ");
         }
-        boolean isTaiQuay = "TAI_QUAY".equals(toMaLoaiDon(req.getLoaiDon()))
-                || "TAI_QUAY_GIAO_HANG".equals(toMaLoaiDon(req.getLoaiDon()));
+        boolean isTaiQuayTrucTiep = "TAI_QUAY".equals(toMaLoaiDon(req.getLoaiDon()));
         if (isBlank(req.getSoDienThoaiKhachHang())) {
-            if ("TAI_QUAY".equals(toMaLoaiDon(req.getLoaiDon()))) {
-                req.setSoDienThoaiKhachHang("0988888888");
-            } else {
+            if (!isTaiQuayTrucTiep) {
                 throw new IllegalArgumentException("Số điện thoại không được để trống");
             }
-        }
-        String sdt = req.getSoDienThoaiKhachHang().trim();
-        if (!SO_DIEN_THOAI_HOP_LE.matcher(sdt).matches()) {
-            throw new IllegalArgumentException(
-                    "Số điện thoại phải gồm 10 hoặc 11 chữ số và bắt đầu bằng 0");
+        } else {
+            String sdt = req.getSoDienThoaiKhachHang().trim();
+            if (!SO_DIEN_THOAI_HOP_LE.matcher(sdt).matches()) {
+                throw new IllegalArgumentException(
+                        "Số điện thoại phải gồm 10 hoặc 11 chữ số và bắt đầu bằng 0");
+            }
         }
         boolean online = "ONLINE".equals(toMaLoaiDon(req.getLoaiDon()));
         boolean taiQuayGiaoHang = "TAI_QUAY_GIAO_HANG".equals(toMaLoaiDon(req.getLoaiDon()));
@@ -1674,7 +1652,8 @@ public class HoaDonService {
         return kh;
     }
 
-    private record DongTinh(SanPhamChiTiet spct, ChiTietHoaDonRequest req, BigDecimal donGia, BigDecimal thanhTien) {
+    private record DongTinh(SanPhamChiTiet spct, ChiTietHoaDonRequest req, BigDecimal donGia,
+                            BigDecimal thanhTien, BigDecimal giaGoc, BigDecimal phanTramGiam) {
     }
 
     private List<DongTinh> tinhToanVaLuu(HoaDon hoaDon, HoaDonRequest req) {
@@ -1737,7 +1716,8 @@ public class HoaDonService {
                 throw new IllegalArgumentException(
                         "Sản phẩm " + spct.getMaChiTietSanPham() + " đã ngừng bán");
             }
-            BigDecimal donGiaDb = giaTheoBienThe.get(spct.getId()).giaSauGiam();
+            GiaKhuyenMai gkm = giaTheoBienThe.get(spct.getId());
+            BigDecimal donGiaDb = gkm != null ? gkm.giaSauGiam() : spct.getGiaBan();
             // Nếu đơn giá được gửi từ giỏ hàng (> 0), tôn trọng đơn giá lúc thêm vào giỏ;
             // nếu không lấy giá DB hiện tại
             BigDecimal donGia = (d.getDonGia() != null && d.getDonGia().compareTo(BigDecimal.ZERO) > 0)
@@ -1753,7 +1733,16 @@ public class HoaDonService {
                 throw new IllegalArgumentException("Đơn giá sản phẩm không được vượt quá 1.000.000.000đ");
             }
             BigDecimal thanhTien = donGia.multiply(BigDecimal.valueOf(d.getSoLuong()));
-            dong.add(new DongTinh(spct, d, donGia, thanhTien));
+            boolean apDungDotGiamLucMua = gkm != null
+                    && gkm.phanTramGiam() != null
+                    && gkm.phanTramGiam().compareTo(BigDecimal.ZERO) > 0
+                    && gkm.giaSauGiam() != null
+                    && donGia.compareTo(gkm.giaSauGiam()) == 0
+                    && gkm.giaGoc() != null
+                    && gkm.giaGoc().compareTo(donGia) > 0;
+            BigDecimal giaGocSnapshot = apDungDotGiamLucMua ? gkm.giaGoc() : null;
+            BigDecimal phanTramGiamSnapshot = apDungDotGiamLucMua ? gkm.phanTramGiam() : null;
+            dong.add(new DongTinh(spct, d, donGia, thanhTien, giaGocSnapshot, phanTramGiamSnapshot));
         }
 
         BigDecimal tongTienHang = dong.stream()
@@ -1930,6 +1919,8 @@ public class HoaDonService {
                 e.setSanPhamChiTiet(d.spct());
                 e.setSoLuong(d.req().getSoLuong());
                 e.setDonGia(d.donGia());
+                e.setGiaGoc(d.giaGoc());
+                e.setPhanTramGiam(d.phanTramGiam());
                 e.setThanhTien(d.thanhTien());
                 e.setGhiChu(blankToNull(d.req().getGhiChu()));
                 e.setTrangThai(macDinhTrangThai || d.req().getTrangThai() == null || d.req().getTrangThai());
@@ -2128,6 +2119,8 @@ public class HoaDonService {
                 .tenMau(s != null && s.getMauSac() != null ? s.getMauSac().getTenMau() : null)
                 .soLuong(e.getSoLuong())
                 .donGia(e.getDonGia())
+                .giaGoc(e.getGiaGoc())
+                .phanTramGiam(e.getPhanTramGiam())
                 .thanhTien(e.getThanhTien())
                 .ghiChu(e.getGhiChu())
                 .trangThai(e.getTrangThai())
@@ -2419,7 +2412,7 @@ public class HoaDonService {
     }
 
     private static final Set<String> TRANG_THAI_DA_TRU_KHO_ONLINE = Set.of(
-            "DA_XAC_NHAN", "CHO_GIAO_HANG", "DANG_GIAO_HANG", "DA_GIAO_HANG", "DA_HOAN_THANH", "GIAO_HANG_THAT_BAI");
+            "DA_XAC_NHAN", "CHO_GIAO_HANG", "DANG_GIAO_HANG", "DA_GIAO_HANG", "DA_HOAN_THANH");
 
     public boolean daTruKho(HoaDon hoaDon) {
         if (hoaDon == null)

@@ -10,7 +10,6 @@ import {
   TRANG_THAI_ONLINE_PREPAID,
   TRANG_THAI_POS_GIAO_HANG,
   TRANG_THAI_POS,
-  TRANG_THAI_GIAO_THAT_BAI,
   TRANG_THAI_KET_THUC,
   isTerminal as isTerminalOf,
   laPos,
@@ -62,7 +61,6 @@ const TRANG_THAI_CODE = {
   'Đã hủy': 'DA_HUY',
   'Chờ hoàn tiền': 'CHO_HOAN_TIEN',
   'Đã hoàn tiền': 'DA_HOAN_TIEN',
-  'Giao hàng thất bại': 'GIAO_HANG_THAT_BAI',
 }
 
 const qrPayload = computed(() => {
@@ -108,7 +106,6 @@ const hasPrepaidHistory = computed(() => {
 
 const stepsList = computed(() => {
   if (!data.value) return TRANG_THAI_ONLINE
-  if (data.value.trangThai === 'Giao hàng thất bại') return TRANG_THAI_GIAO_THAT_BAI
   const meta = loaiDonInfo.value
   if (meta.code === 'TAI_QUAY_GIAO_HANG') {
     if (data.value.trangThai === 'Chờ xác nhận') {
@@ -153,10 +150,8 @@ const visibleSteps = computed(() => {
   if (cur >= 0) return list.slice(0, Math.min(cur + 2, list.length))
   if (TRANG_THAI_KET_THUC.includes(curStatus)) {
     const truoc = trangThaiTruocKetThuc.value
-    let base
-    if (truoc === 'Giao hàng thất bại') base = TRANG_THAI_GIAO_THAT_BAI
-    else if (truoc && list.includes(truoc)) base = list.slice(0, list.indexOf(truoc) + 1)
-    else base = list.slice(0, 1)
+    const base =
+      truoc && list.includes(truoc) ? list.slice(0, list.indexOf(truoc) + 1) : list.slice(0, 1)
     return [...base, curStatus]
   }
   return list.slice(0, 1)
@@ -211,7 +206,7 @@ const buocTiepTheoChinh = computed(() => {
       return nextStep
     }
   }
-  return tiepTheoList.value.find((tt) => tt !== 'Đã hủy' && tt !== 'Chờ hoàn tiền' && tt !== 'Giao hàng thất bại')
+  return tiepTheoList.value.find((tt) => tt !== 'Đã hủy' && tt !== 'Chờ hoàn tiền')
     || null
 })
 
@@ -243,7 +238,6 @@ const nhanNutPhu = (tenTrangThai) => {
   switch (tenTrangThai) {
     case 'Chờ hoàn tiền': return 'Chờ hoàn tiền'
     case 'Đã hoàn tiền': return 'Hoàn tiền'
-    case 'Giao hàng thất bại': return 'Giao thất bại'
     case 'Đã hủy': return 'Hủy đơn'
     default: return tenTrangThai
   }
@@ -251,7 +245,6 @@ const nhanNutPhu = (tenTrangThai) => {
 
 const classNutPhu = (tenTrangThai) => {
   if (tenTrangThai === 'Chờ hoàn tiền' || tenTrangThai === 'Đã hoàn tiền') return 'btn-status-refund'
-  if (tenTrangThai === 'Giao hàng thất bại') return 'btn-status-fail'
   if (tenTrangThai === 'Đã hủy') return 'btn-status-cancel'
   return 'btn-status-outline'
 }
@@ -308,12 +301,8 @@ const chuyenTrangThai = async (ten) => {
   if (!ok) return
   updatingStatus.value = true
   try {
-    const ketQua = await updateInvoiceStatus(data.value.id, code, '', layTenNguoiThaoTac())
-    if (code === 'GIAO_HANG_THAT_BAI' && ketQua?.maTrangThai === 'DA_HUY') {
-      notifySuccess('Giao hàng thất bại lần 3 — đơn hàng đã tự động hủy', `${hienTai} → Đã hủy`)
-    } else {
-      notifySuccess('Đã cập nhật trạng thái', `${hienTai} → ${ten}`)
-    }
+    await updateInvoiceStatus(data.value.id, code, '', layTenNguoiThaoTac())
+    notifySuccess('Đã cập nhật trạng thái', `${hienTai} → ${ten}`)
     await load(true)
     if (code === 'DA_XAC_NHAN' || ten === 'Đã xác nhận') {
       setTimeout(() => {
@@ -557,8 +546,13 @@ const getLineColorHex = (line) => {
 
 const getLineOriginalUnit = (line) => {
   if (!line) return 0
-  const v = getLineVariant(line)
-  return Number(line.giaGoc || v?.price || v?.giaBan || 0)
+  const soldUnit = getLineUnitPrice(line)
+  const origUnit = Number(line.giaGoc || 0)
+  const pct = Number(line.phanTramGiam || 0)
+  if (pct > 0 && origUnit > soldUnit && soldUnit > 0) {
+    return origUnit
+  }
+  return 0
 }
 
 const getLineUnitPrice = (line) => {
@@ -630,28 +624,12 @@ const hinhThucNhanText = computed(() => {
 
 const getLineDiscountBadge = (line) => {
   if (!line) return null
-  const v = getLineVariant(line)
-  const origUnit = Number(line.giaGoc || v?.price || v?.giaBan || 0)
-  const soldUnit = Number(line.donGia || 0)
-
-  // 1. Ưu tiên % giảm giữa giá gốc biến thể và đơn giá bán trong hóa đơn
-  if (origUnit > soldUnit && soldUnit > 0) {
-    const pct = Math.round(((origUnit - soldUnit) / origUnit) * 100)
-    if (pct > 0) return `-${pct}%`
+  const soldUnit = getLineUnitPrice(line)
+  const origUnit = Number(line.giaGoc || 0)
+  const pct = Number(line.phanTramGiam || 0)
+  if (pct > 0 && origUnit > soldUnit && soldUnit > 0) {
+    return `-${Math.round(pct)}%`
   }
-
-  // 2. Nếu biến thể có % giảm từ đợt khuyến mãi
-  if (line.phanTramGiam && Number(line.phanTramGiam) > 0) {
-    return `-${Math.round(Number(line.phanTramGiam))}%`
-  }
-  if (v?.phanTramGiam && Number(v.phanTramGiam) > 0) {
-    return `-${Math.round(Number(v.phanTramGiam))}%`
-  }
-  if (v?.discount && v.discount !== '-') {
-    const dStr = String(v.discount).trim()
-    return dStr.startsWith('-') ? dStr : `-${dStr}`
-  }
-
   return null
 }
 
@@ -1014,7 +992,6 @@ onBeforeUnmount(() => {
                     'is-done': laDaQua(s),
                     'is-active': laTrangThaiHienTai(s),
                     'is-fail':
-                      s === 'Giao hàng thất bại' ||
                       s === 'Đã hủy' ||
                       s === 'Đã hoàn tiền',
                     'is-next': laTrangThaiTiepTheo(s) && !laDaQua(s),
@@ -1030,7 +1007,6 @@ onBeforeUnmount(() => {
                   <span class="stepper-node">
                     <svg
                       v-if="
-                        s === 'Giao hàng thất bại' ||
                         s === 'Đã hủy' ||
                         s === 'Đã hoàn tiền'
                       "
@@ -1126,7 +1102,7 @@ onBeforeUnmount(() => {
                     <span>Sửa địa chỉ đơn hàng</span>
                   </button>
 
-                  <!-- Các nút chuyển trạng thái phụ (Chờ hoàn tiền, Giao thất bại, Hủy) -->
+                  <!-- Các nút chuyển trạng thái phụ (Chờ hoàn tiền, Hủy) -->
                   <button
                     v-for="phu in cacBuocPhu"
                     :key="phu"
@@ -1140,11 +1116,6 @@ onBeforeUnmount(() => {
                     <svg v-if="phu === 'Chờ hoàn tiền' || phu === 'Đã hoàn tiền'" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
                       <path d="M3 3v5h5" />
-                    </svg>
-                    <svg v-else-if="phu === 'Giao hàng thất bại'" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                      <circle cx="12" cy="12" r="10" />
-                      <line x1="12" y1="8" x2="12" y2="12" />
-                      <line x1="12" y1="16" x2="12.01" y2="16" />
                     </svg>
                     <svg v-else-if="phu === 'Đã hủy'" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <circle cx="12" cy="12" r="10" />

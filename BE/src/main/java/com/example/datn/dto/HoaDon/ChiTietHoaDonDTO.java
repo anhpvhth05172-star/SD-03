@@ -22,6 +22,8 @@ public class ChiTietHoaDonDTO {
     private String tenMau;
     private Integer soLuong;
     private BigDecimal donGia;
+    private BigDecimal giaGoc;
+    private BigDecimal phanTramGiam;
     private BigDecimal thanhTien;
     private String ghiChu;
     private Boolean trangThai;

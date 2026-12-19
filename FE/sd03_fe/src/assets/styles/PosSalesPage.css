@@ -4997,6 +4997,19 @@ input:checked + .toggle-slider:before {
   accent-color: #0284c7;
 }
 
+.modal-quick-address-dialog,
+.modal-quick-address-dialog .modal-customer-body {
+  overflow: visible;
+}
+
+.modal-quick-address-dialog .quick-addr-modal-head {
+  border-radius: 16px 16px 0 0;
+}
+
+.modal-quick-address-dialog .cust-modal-footer {
+  border-radius: 0 0 16px 16px;
+}
+
 /* ==========================================================================
    9. VIETQR BANK MODAL & TAB STYLES
    ========================================================================== */

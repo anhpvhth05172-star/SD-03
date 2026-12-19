@@ -616,7 +616,7 @@ class HoaDonValidationTest {
 
         assertThatThrownBy(() -> service.create(req))
             .isInstanceOf(IllegalArgumentException.class)
-            .hasMessageContaining("Trạng thái khởi tạo không hợp lệ");
+            .hasMessageContaining("Trạng thái không hợp lệ");
 
         verify(hoaDonRepository, never()).save(any(HoaDon.class));
     }
@@ -788,5 +788,81 @@ class HoaDonValidationTest {
         HoaDonDTO dto = service.create(req);
 
         assertThat(dto).isNotNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void taoHoaDonKhongCoDotGiamGia_KhongLuuSnapshotGiamGia() {
+        SanPhamChiTiet variant = spct(true, true);
+        variant.setGiaBan(new BigDecimal("1000000"));
+        chuanBi(variant);
+        when(hoaDonRepository.existsById(HD_ID)).thenReturn(true);
+        when(giaService.tinhGia(anyCollection())).thenReturn(
+            Map.of(SPCT_ID, new GiaKhuyenMai(new BigDecimal("1000000"), BigDecimal.ZERO, new BigDecimal("1000000"))));
+
+        HoaDonRequest req = yeuCau(new BigDecimal("100000"));
+        service.create(req);
+
+        ArgumentCaptor<List<ChiTietHoaDon>> captor = ArgumentCaptor.forClass(List.class);
+        verify(chiTietHoaDonRepository).saveAllAndFlush(captor.capture());
+        ChiTietHoaDon saved = captor.getValue().get(0);
+        assertThat(saved.getDonGia()).isEqualByComparingTo("100000");
+        assertThat(saved.getGiaGoc()).isNull();
+        assertThat(saved.getPhanTramGiam()).isNull();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void taoHoaDonCoDotGiamGiaLucMua_LuuSnapshotGiaGocVaPhanTramGiam() {
+        SanPhamChiTiet variant = spct(true, true);
+        variant.setGiaBan(new BigDecimal("1000000"));
+        chuanBi(variant);
+        when(hoaDonRepository.existsById(HD_ID)).thenReturn(true);
+        when(giaService.tinhGia(anyCollection())).thenReturn(
+            Map.of(SPCT_ID, new GiaKhuyenMai(new BigDecimal("1000000"), new BigDecimal("15"), new BigDecimal("850000"))));
+
+        HoaDonRequest req = yeuCau(new BigDecimal("850000"));
+        service.create(req);
+
+        ArgumentCaptor<List<ChiTietHoaDon>> captor = ArgumentCaptor.forClass(List.class);
+        verify(chiTietHoaDonRepository).saveAllAndFlush(captor.capture());
+        ChiTietHoaDon saved = captor.getValue().get(0);
+        assertThat(saved.getDonGia()).isEqualByComparingTo("850000");
+        assertThat(saved.getGiaGoc()).isEqualByComparingTo("1000000");
+        assertThat(saved.getPhanTramGiam()).isEqualByComparingTo("15");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void taoHoaDonMuaGiaGocKhiBienTheCoDotGiamGia_KhongLuuBadgeGiamGia() {
+        SanPhamChiTiet variant = spct(true, true);
+        variant.setGiaBan(new BigDecimal("1000000"));
+        chuanBi(variant);
+        when(hoaDonRepository.existsById(HD_ID)).thenReturn(true);
+        when(giaService.tinhGia(anyCollection())).thenReturn(
+            Map.of(SPCT_ID, new GiaKhuyenMai(new BigDecimal("1000000"), new BigDecimal("15"), new BigDecimal("850000"))));
+
+        HoaDonRequest req = yeuCau(new BigDecimal("1000000"));
+        service.create(req);
+
+        ArgumentCaptor<List<ChiTietHoaDon>> captor = ArgumentCaptor.forClass(List.class);
+        verify(chiTietHoaDonRepository).saveAllAndFlush(captor.capture());
+        ChiTietHoaDon saved = captor.getValue().get(0);
+        assertThat(saved.getDonGia()).isEqualByComparingTo("1000000");
+        assertThat(saved.getGiaGoc()).isNull();
+        assertThat(saved.getPhanTramGiam()).isNull();
+    }
+
+    @Test
+    void donTaiQuayKhachLeKhongCoSdt_LuuNullKhongDienSdtGia() {
+        chuanBi(spct(true, true));
+        when(hoaDonRepository.existsById(HD_ID)).thenReturn(true);
+        HoaDonRequest req = yeuCau(new BigDecimal("500000"));
+        req.setTenKhachHang("Khách lẻ");
+        req.setSoDienThoaiKhachHang("   ");
+
+        HoaDonDTO dto = service.create(req);
+
+        assertThat(dto.getSoDienThoaiKhachHang()).isNull();
     }
 }

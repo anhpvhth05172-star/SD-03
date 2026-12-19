@@ -14,6 +14,7 @@ import { getDangMo, moCa, getTongKet, ketCa, getDanhSachCaLam } from '@/api/giao
 import { inBienLaiDoiSoatK80 } from '@/utils/printShiftReceipt'
 import CurrencyInput from '@/components/CurrencyInput.vue'
 import PaginationBar from '@/components/PaginationBar.vue'
+import SearchableSelect from '@/components/SearchableSelect.vue'
 
 import { getUser, dangXuat } from '@/utils/auth'
 import { datVaiTro, vaiTroHienTai, laAdmin } from '@/utils/session'
@@ -1418,6 +1419,9 @@ const onCashGivenChange = (val) => {
   if (!currentOrder.value) return
   currentOrder.value.customCashGiven = true
   currentOrder.value.cashGiven = Number(val) || 0
+  if (currentOrder.value.paymentMethod === 'KET_HOP') {
+    currentOrder.value.transferGiven = Math.max(0, finalTotal.value - currentOrder.value.cashGiven)
+  }
 }
 
 const onTransferGivenChange = (val) => {
@@ -1824,6 +1828,19 @@ const openQuickEditAddressModal = async (addr = null) => {
   }
 }
 
+const onQuickAddressProvinceSelect = (provinceId) => {
+  quickAddressForm.province = provinceId !== null && provinceId !== undefined && provinceId !== ''
+    ? (provincesList.value.find(p => String(p.id) === String(provinceId)) || null)
+    : null
+  onQuickAddressProvinceChange()
+}
+
+const onQuickAddressWardSelect = (wardId) => {
+  quickAddressForm.ward = wardId !== null && wardId !== undefined && wardId !== ''
+    ? (quickAddAddressWards.value.find(w => String(w.id) === String(wardId)) || null)
+    : null
+}
+
 const onQuickAddressProvinceChange = async () => {
   quickAddressForm.ward = null
   quickAddAddressWards.value = []
@@ -1846,16 +1863,6 @@ const onQuickAddressProvinceChange = async () => {
 }
 
 const submitQuickAddAddress = async () => {
-  const cleanRecipient = chuanHoaKhoangTrang(quickAddressForm.recipientName)
-  if (!cleanRecipient || cleanRecipient.length < 2 || cleanRecipient.length > 150) {
-    notifyWarning('Tên người nhận không hợp lệ', 'Vui lòng nhập họ tên người nhận từ 2 đến 150 ký tự!')
-    return
-  }
-  const phoneClean = (quickAddressForm.recipientPhone || '').trim()
-  if (!/^0[35789]\d{8}$/.test(phoneClean)) {
-    notifyWarning('SĐT không hợp lệ', 'Số điện thoại người nhận phải gồm đúng 10 chữ số, bắt đầu bằng 03, 05, 07, 08 hoặc 09!')
-    return
-  }
   if (!quickAddressForm.province) {
     notifyWarning('Thiếu thông tin', 'Vui lòng chọn Tỉnh / Thành phố!')
     return
@@ -1894,8 +1901,12 @@ const submitQuickAddAddress = async () => {
     }
 
     if (d) {
-      d.recipientName = quickAddressForm.recipientName.trim()
-      d.recipientPhone = quickAddressForm.recipientPhone.trim()
+      if (!d.recipientName && (cust?.ten || cust?.tenKhachHang)) {
+        d.recipientName = cust.ten || cust.tenKhachHang
+      }
+      if (!d.recipientPhone && cust?.soDienThoai) {
+        d.recipientPhone = cust.soDienThoai
+      }
       d.province = quickAddressForm.province
       wardsList.value = [...quickAddAddressWards.value]
       d.ward = quickAddressForm.ward
@@ -2845,9 +2856,7 @@ const isQrImgFailed = ref(false)
 const bankTransferAmount = computed(() => {
   if (!currentOrder.value) return 0
   if (currentOrder.value.paymentMethod === 'KET_HOP') {
-    if (currentOrder.value.transferGiven > 0) return currentOrder.value.transferGiven
-    const remaining = finalTotal.value - (currentOrder.value.cashGiven || 0)
-    return remaining > 0 ? remaining : finalTotal.value
+    return Math.max(0, Number(currentOrder.value.transferGiven || 0))
   }
   return finalTotal.value
 })
@@ -2857,7 +2866,7 @@ const bankTransferMemo = computed(() => {
 })
 
 const generateBankTransferQr = async () => {
-  if (finalTotal.value <= 0 || !currentOrder.value) return
+  if (bankTransferAmount.value <= 0 || !currentOrder.value) return
   isQrImgFailed.value = false
   const amount = Math.round(bankTransferAmount.value)
   const memo = bankTransferMemo.value
@@ -2982,6 +2991,15 @@ watch(isBankQrModalOpen, (isOpen) => {
 })
 
 watch(() => currentOrder.value?.paymentMethod, (newMethod) => {
+  if (!currentOrder.value) return
+  if (newMethod === 'KET_HOP') {
+    if (!currentOrder.value.customCashGiven) {
+      currentOrder.value.cashGiven = 0
+    }
+    currentOrder.value.transferGiven = Math.max(0, finalTotal.value - Number(currentOrder.value.cashGiven || 0))
+  } else if (newMethod === 'TIEN_MAT' && !currentOrder.value.customCashGiven) {
+    currentOrder.value.cashGiven = finalTotal.value
+  }
   if (newMethod === 'CHUYEN_KHOAN' && finalTotal.value > 0) {
     generateBankTransferQr()
   }
@@ -3154,6 +3172,24 @@ watch(isFreeShipEligible, (isFree) => {
     }
   }
 })
+
+const onDeliveryProvinceSelect = (provinceId) => {
+  const d = currentOrder.value?.deliveryInfo
+  if (!d) return
+  d.province = provinceId !== null && provinceId !== undefined && provinceId !== ''
+    ? (provincesList.value.find(p => String(p.id) === String(provinceId)) || null)
+    : null
+  onProvinceChange()
+}
+
+const onDeliveryWardSelect = (wardId) => {
+  const d = currentOrder.value?.deliveryInfo
+  if (!d) return
+  d.ward = wardId !== null && wardId !== undefined && wardId !== ''
+    ? (wardsList.value.find(w => String(w.id) === String(wardId)) || null)
+    : null
+  onWardChange()
+}
 
 const onWardChange = () => {
   const d = currentOrder.value?.deliveryInfo
@@ -3553,6 +3589,10 @@ watch([() => subTotal.value, () => bestVoucherSuggestion.value, () => currentOrd
 
 watch(finalTotal, (newTotal, oldTotal) => {
   if (!currentOrder.value) return
+  if (currentOrder.value.paymentMethod === 'KET_HOP') {
+    currentOrder.value.transferGiven = Math.max(0, newTotal - Number(currentOrder.value.cashGiven || 0))
+    return
+  }
   if (
     !currentOrder.value.customCashGiven ||
     currentOrder.value.cashGiven === oldTotal ||
@@ -3565,6 +3605,10 @@ watch(finalTotal, (newTotal, oldTotal) => {
 
 watch(activeOrderIndex, () => {
   if (!currentOrder.value) return
+  if (currentOrder.value.paymentMethod === 'KET_HOP') {
+    currentOrder.value.transferGiven = Math.max(0, finalTotal.value - Number(currentOrder.value.cashGiven || 0))
+    return
+  }
   if (
     !currentOrder.value.customCashGiven ||
     Number(currentOrder.value.cashGiven || 0) < finalTotal.value
@@ -4154,7 +4198,9 @@ const handleCheckout = async (options = {}) => {
 
   if (syncRes.voucherConfirmedCheckout) {
     await nextTick()
-    if (!currentOrder.value.customCashGiven) {
+    if (currentOrder.value.paymentMethod === 'KET_HOP') {
+      currentOrder.value.transferGiven = Math.max(0, finalTotal.value - Number(currentOrder.value.cashGiven || 0))
+    } else if (!currentOrder.value.customCashGiven) {
       currentOrder.value.cashGiven = finalTotal.value
     }
   }
@@ -5486,10 +5532,15 @@ onUnmounted(() => {
                   <label class="pos-del-label">
                     Tỉnh / Thành phố <span class="req-star">*</span>
                   </label>
-                  <select class="pos-del-control" v-model="currentOrder.deliveryInfo.province" @change="onProvinceChange">
-                    <option :value="null" disabled>-- Chọn Tỉnh / Thành phố --</option>
-                    <option v-for="p in provincesList" :key="p.id" :value="p">{{ p.name }}</option>
-                  </select>
+                  <SearchableSelect
+                    :model-value="currentOrder.deliveryInfo.province?.id ?? null"
+                    :options="provincesList"
+                    value-key="id"
+                    label-key="name"
+                    placeholder="-- Chọn Tỉnh / Thành phố --"
+                    search-placeholder="Tìm Tỉnh / Thành phố..."
+                    @update:modelValue="onDeliveryProvinceSelect"
+                  />
                 </div>
 
                 <!-- Phường / Xã -->
@@ -5497,12 +5548,16 @@ onUnmounted(() => {
                   <label class="pos-del-label">
                     Phường / Xã <span class="req-star">*</span>
                   </label>
-                  <select class="pos-del-control" v-model="currentOrder.deliveryInfo.ward" @change="onWardChange"
-                    :disabled="!currentOrder.deliveryInfo.province || currentOrder.deliveryInfo.wardsLoading">
-                    <option :value="null" disabled v-if="currentOrder.deliveryInfo.wardsLoading">Đang tải danh sách Phường / Xã...</option>
-                    <option :value="null" disabled v-else>-- Chọn Phường / Xã --</option>
-                    <option v-for="w in wardsList" :key="w.id" :value="w">{{ w.name }}</option>
-                  </select>
+                  <SearchableSelect
+                    :model-value="currentOrder.deliveryInfo.ward?.id ?? null"
+                    :options="wardsList"
+                    value-key="id"
+                    label-key="name"
+                    :disabled="!currentOrder.deliveryInfo.province || currentOrder.deliveryInfo.wardsLoading"
+                    :placeholder="currentOrder.deliveryInfo.wardsLoading ? 'Đang tải danh sách Phường / Xã...' : '-- Chọn Phường / Xã --'"
+                    search-placeholder="Tìm Phường / Xã..."
+                    @update:modelValue="onDeliveryWardSelect"
+                  />
                 </div>
 
                 <!-- Địa chỉ chi tiết -->
@@ -5840,7 +5895,7 @@ onUnmounted(() => {
 
           <div class="bank-qr-trigger-box"
             v-if="currentOrder && (currentOrder.paymentMethod === 'CHUYEN_KHOAN' || currentOrder.paymentMethod === 'KET_HOP')">
-            <button class="btn-show-bank-qr" @click="generateBankTransferQr">
+            <button class="btn-show-bank-qr" :disabled="bankTransferAmount <= 0" @click="generateBankTransferQr">
               <span>Tạo mã QR chuyển khoản</span>
             </button>
           </div>
@@ -6455,61 +6510,33 @@ onUnmounted(() => {
 
           <div class="pos-modal-body modal-customer-body">
             <div class="customer-form-grid">
-              <!-- Họ và tên người nhận -->
-              <div class="cust-form-group">
-                <label class="cust-label">Họ và tên người nhận <span class="required-star">*</span></label>
-                <div class="cust-input-wrap">
-                  <span class="cust-input-icon">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
-                      <circle cx="12" cy="7" r="4"></circle>
-                    </svg>
-                  </span>
-                  <input type="text" class="cust-input" placeholder="VD: Nguyễn Văn Anh"
-                    v-model="quickAddressForm.recipientName" />
-                </div>
-              </div>
-
-              <!-- SĐT người nhận -->
-              <div class="cust-form-group">
-                <label class="cust-label">Số điện thoại nhận hàng <span class="required-star">*</span></label>
-                <div class="cust-input-wrap">
-                  <span class="cust-input-icon">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <path
-                        d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z">
-                      </path>
-                    </svg>
-                  </span>
-                  <input type="tel" maxlength="11" class="cust-input" placeholder="VD: 0987654321"
-                    v-model="quickAddressForm.recipientPhone" />
-                </div>
-              </div>
-
               <!-- Tỉnh / Thành phố -->
               <div class="cust-form-group">
                 <label class="cust-label">Tỉnh / Thành phố <span class="required-star">*</span></label>
-                <div class="cust-input-wrap">
-                  <select class="cust-input cust-select" v-model="quickAddressForm.province"
-                    @change="onQuickAddressProvinceChange">
-                    <option :value="null" disabled>-- Chọn Tỉnh / Thành phố --</option>
-                    <option v-for="p in provincesList" :key="p.id" :value="p">{{ p.name }}</option>
-                  </select>
-                </div>
+                <SearchableSelect
+                  :model-value="quickAddressForm.province?.id ?? null"
+                  :options="provincesList"
+                  value-key="id"
+                  label-key="name"
+                  placeholder="-- Chọn Tỉnh / Thành phố --"
+                  search-placeholder="Tìm Tỉnh / Thành phố..."
+                  @update:modelValue="onQuickAddressProvinceSelect"
+                />
               </div>
 
               <!-- Phường / Xã -->
               <div class="cust-form-group">
                 <label class="cust-label">Phường / Xã <span class="required-star">*</span></label>
-                <div class="cust-input-wrap">
-                  <select class="cust-input cust-select" v-model="quickAddressForm.ward"
-                    :disabled="!quickAddressForm.province || isQuickAddWardsLoading">
-                    <option :value="null" disabled>
-                      {{ isQuickAddWardsLoading ? 'Đang tải danh sách Phường / Xã...' : '-- Chọn Phường / Xã --' }}
-                    </option>
-                    <option v-for="w in quickAddAddressWards" :key="w.id" :value="w">{{ w.name }}</option>
-                  </select>
-                </div>
+                <SearchableSelect
+                  :model-value="quickAddressForm.ward?.id ?? null"
+                  :options="quickAddAddressWards"
+                  value-key="id"
+                  label-key="name"
+                  :disabled="!quickAddressForm.province || isQuickAddWardsLoading"
+                  :placeholder="isQuickAddWardsLoading ? 'Đang tải danh sách Phường / Xã...' : '-- Chọn Phường / Xã --'"
+                  search-placeholder="Tìm Phường / Xã..."
+                  @update:modelValue="onQuickAddressWardSelect"
+                />
               </div>
 
               <!-- Tên gợi nhớ địa chỉ (nếu có khách hàng) -->

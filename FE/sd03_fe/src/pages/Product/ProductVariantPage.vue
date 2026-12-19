@@ -1162,9 +1162,8 @@ const validateEditForm = () => {
   validateEditField('idKichCo')
   validateEditField('stock')
   validateEditField('price')
-  validateEditField('trongLuong')
 
-  const hasFieldError = !!(editErrors.idMauSac || editErrors.idKichCo || editErrors.stock || editErrors.price || editErrors.trongLuong)
+  const hasFieldError = !!(editErrors.idMauSac || editErrors.idKichCo || editErrors.stock || editErrors.price)
   if (hasFieldError) {
     formError.value = 'Vui lòng điền đầy đủ và chính xác các thông tin bắt buộc!'
     return false
@@ -1854,30 +1853,6 @@ onUnmounted(() => {
                   </svg>
                   {{ editErrors.price }}
                 </span>
-              </div>
-
-              <div class="form-group">
-                <label class="form-lbl">Trọng lượng (gram)</label>
-                <input v-model.number="editForm.trongLuong" data-field="trongLuong" type="number" min="0" max="10000"
-                  class="modal-input" :class="{ 'input-error': editErrors.trongLuong }"
-                  placeholder="Nhập trọng lượng (gram)..." @keydown="preventInvalidQtyKey"
-                  @input="validateEditField('trongLuong')" />
-                <span v-if="editErrors.trongLuong" class="field-error-msg">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-                    <circle cx="12" cy="12" r="10"></circle>
-                    <line x1="12" y1="8" x2="12" y2="12"></line>
-                    <line x1="12" y1="16" x2="12.01" y2="16"></line>
-                  </svg>
-                  {{ editErrors.trongLuong }}
-                </span>
-              </div>
-
-              <div class="form-group">
-                <label class="form-lbl">Trạng thái</label>
-                <SearchableSelect v-model="editForm.trangThai" :options="[
-                  { value: true, label: 'Kinh doanh' },
-                  { value: false, label: 'Ngưng kinh doanh' }
-                ]" label-key="label" value-key="value" :allow-clear="false" />
               </div>
 
               <div class="form-group span-2 image-section-box">

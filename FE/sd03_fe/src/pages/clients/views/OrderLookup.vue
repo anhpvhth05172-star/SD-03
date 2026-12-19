@@ -83,7 +83,6 @@ function toStandardStatusCode(st) {
   if (s.includes('CHO_GIAO_HANG') || s.includes('CHỜ GIAO HÀNG')) return 'CHO_GIAO_HANG';
   if (s.includes('DANG_GIAO_HANG') || s.includes('ĐANG GIAO HÀNG')) return 'DANG_GIAO_HANG';
   if (s.includes('DA_GIAO_HANG') || s.includes('ĐÃ GIAO HÀNG')) return 'DA_GIAO_HANG';
-  if (s.includes('GIAO_HANG_THAT_BAI') || s.includes('GIAO HÀNG THẤT BẠI')) return 'GIAO_HANG_THAT_BAI';
   if (s.includes('DA_HOAN_THANH') || s.includes('ĐÃ HOÀN THÀNH')) return 'DA_HOAN_THANH';
   if (s.includes('CHO_HOAN_TIEN') || s.includes('CHỜ HOÀN TIỀN')) return 'CHO_HOAN_TIEN';
   if (s.includes('DA_HOAN_TIEN') || s.includes('ĐÃ HOÀN TIỀN')) return 'DA_HOAN_TIEN';
@@ -101,7 +100,6 @@ const STATUS = {
   DANG_GIAO_HANG: { label: "Đang vận chuyển", tone: "info", step: 3 },
   DA_GIAO_HANG: { label: "Đã giao hàng", tone: "ok", step: 4 },
   DA_HOAN_THANH: { label: "Đã hoàn thành", tone: "ok", step: 5 },
-  GIAO_HANG_THAT_BAI: { label: "Giao hàng thất bại", tone: "danger", step: 4 },
   DA_HUY: { label: "Đã hủy", tone: "danger", step: -1 },
   CHO_HOAN_TIEN: { label: "Chờ hoàn tiền (Sự cố kho)", tone: "danger", step: -1 },
   DA_HOAN_TIEN: { label: "Đã hoàn tiền", tone: "danger", step: -1 },
@@ -198,11 +196,6 @@ async function fetchById(id) {
     } catch {
       o.history = [];
     }
-  }
-  if (o.status === "DA_HUY") {
-    o.cancelReason = (o.history || []).find((item) =>
-      item.maTrangThaiSau === "DA_HUY" && /3 lần giao hàng thất bại/i.test(item.ghiChu || ""),
-    )?.ghiChu || "";
   }
   return isMine(o) ? o : null;
 }
@@ -530,12 +523,6 @@ const POS_STEPS = [
   { code: 'DA_HOAN_THANH', name: 'Đã hoàn thành', icon: 'bi-bag-check-fill' },
 ];
 
-const FAILED_DELIVERY_STEP = {
-  code: 'GIAO_HANG_THAT_BAI',
-  name: 'Giao thất bại',
-  icon: 'bi-exclamation-triangle-fill'
-};
-
 const isDeliveryOrder = computed(() => {
   const o = currentResult.value;
   if (!o) return true;
@@ -560,11 +547,6 @@ const activeStepsList = computed(() => {
         return c === 'CHO_THANH_TOAN' || c === 'DA_THANH_TOAN';
       }));
   const baseDelivery = hasPrepaid ? DELIVERY_PREPAID_STEPS : DELIVERY_STEPS;
-  if (stCode === 'GIAO_HANG_THAT_BAI') {
-    const failedIdx = baseDelivery.findIndex((s) => s.code === 'DANG_GIAO_HANG');
-    const prefix = failedIdx !== -1 ? baseDelivery.slice(0, failedIdx + 1) : DELIVERY_STEPS.slice(0, 4);
-    return [...prefix, FAILED_DELIVERY_STEP];
-  }
   if (!isDeliveryOrder.value) {
     return POS_STEPS;
   }
@@ -805,7 +787,7 @@ async function pollRealtimeUpdate() {
             notifyToast(
               'Đơn hàng vừa cập nhật trạng thái!',
               `Mã #${fresh.code}: "${oldLabel}" → "${newLabel}"`,
-              newCode === 'DA_HUY' || newCode === 'CHO_HOAN_TIEN' || newCode === 'GIAO_HANG_THAT_BAI' ? 'warning' : 'success',
+              newCode === 'DA_HUY' || newCode === 'CHO_HOAN_TIEN' ? 'warning' : 'success',
               5000
             );
           } else {
@@ -1593,12 +1575,10 @@ async function confirmRetryQrPayment() {
               :class="{
                 done: idx < currentStepIdx || (idx === currentStepIdx && step.code === 'DA_HOAN_THANH'),
                 current: idx === currentStepIdx && step.code !== 'DA_HOAN_THANH',
-                failed: step.code === 'GIAO_HANG_THAT_BAI' && idx === currentStepIdx,
               }"
             >
               <div class="ol-step-dot">
                 <i v-if="idx < currentStepIdx || (idx === currentStepIdx && step.code === 'DA_HOAN_THANH')" class="bi bi-check-lg"></i>
-                <i v-else-if="step.code === 'GIAO_HANG_THAT_BAI'" class="bi bi-exclamation-triangle-fill"></i>
                 <i v-else :class="['bi', step.icon]"></i>
               </div>
               <div class="ol-step-name">{{ step.name }}</div>

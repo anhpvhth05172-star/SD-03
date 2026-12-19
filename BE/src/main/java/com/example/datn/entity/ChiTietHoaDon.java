@@ -52,6 +52,12 @@ public class ChiTietHoaDon {
     @Column(name = "don_gia", nullable = false)
     private BigDecimal donGia;
 
+    @Column(name = "gia_goc")
+    private BigDecimal giaGoc;
+
+    @Column(name = "phan_tram_giam")
+    private BigDecimal phanTramGiam;
+
     @Column(name = "thanh_tien", nullable = false)
     private BigDecimal thanhTien;
 

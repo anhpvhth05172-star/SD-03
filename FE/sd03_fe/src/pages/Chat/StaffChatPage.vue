@@ -11,7 +11,7 @@ import {
 } from '@/api/chat'
 import { initialsOf } from '@/utils/format'
 
-const STAFF_SESSION_TIMEOUT_MS = 1 * 60 * 1000
+const STAFF_SESSION_TIMEOUT_MS = 2 * 60 * 1000
 
 const dsHoiThoai = ref([])
 const tab = ref('all') // 'all' | 'mo' | 'lich-su'
@@ -72,7 +72,7 @@ const thoiGianConLai = (h) => {
 const canhBaoThoiGian = computed(() => {
   const sec = remSecOf(hoiThoaiChon.value)
   if (sec == null || sec > 30) return ''
-  if (sec <= 0) return '⌛ Phiên hỗ trợ đã hết 1 phút không hoạt động, đang cập nhật...'
+  if (sec <= 0) return '⌛ Phiên hỗ trợ đã hết 2 phút không hoạt động, đang cập nhật...'
   if (sec <= 15) return `⚠️ Sắp tự động đóng sau ${sec} giây nếu hai bên chưa nhắn thêm tin!`
   return `⏰ Sắp hết thời gian hỗ trợ (còn ${thoiGianConLai(hoiThoaiChon.value)}). Hãy nhắn tin để tiếp tục phiên!`
 })
